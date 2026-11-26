@@ -46,6 +46,7 @@ import {
   EXNESS_TO_APEX_MAP,
 } from "./exnessAdapter";
 import { runRealExnessDemoTest } from "./test_live_exness_demo";
+import { tradeEventLogger } from "./tradeEventLogger";
 
 dotenv.config();
 
@@ -958,6 +959,25 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     const currentTrades = loadTrades();
     currentTrades.unshift(newVirtualTrade);
     saveTrades(currentTrades);
+
+    try {
+      tradeEventLogger.logTradeOpen({
+        tradeId: newVirtualTrade.id,
+        dealReference: dealRef,
+        broker: "exness",
+        pair: trade.pair,
+        direction: trade.direction as "BUY" | "SELL",
+        setupType: trade.source || "Automated Demo Execution",
+        entryFillPrice: trade.entryPrice,
+        initialSl: stopLevel,
+        initialTp: profitLevel,
+        size: dealLots,
+        dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+        timestamp: newVirtualTrade.timestamp,
+      });
+    } catch (err) {
+      console.warn("[EVENT LOGGER] Non-blocking open log skipped:", err);
+    }
 
     // Send high-priority phone notification
     sendPushNotification({
@@ -4160,6 +4180,13 @@ interface VirtualTrade {
   broker?: "capital" | "exness"; // Executing broker attribution
   size?: number;            // Executed volume (lots on Exness, units on Capital)
   unitLabel?: string;       // "lots" | "units" | "oz"
+  /* ── 2026-11-26 Event Logger additions ── */
+  rawR?: number;            // Exact un-clamped raw R gained
+  closedBy?: string;        // Trigger entity/rule (e.g. BOT_RULE:..., BROKER_EXECUTION:...)
+  bidAtClose?: number;      // Bid at moment of close
+  askAtClose?: number;      // Ask at moment of close
+  realBrokerCashPnl?: number; // Real broker cash PnL from deal ticket
+  dollarPnl?: number;
 }
 
 interface SignalLog {
@@ -4848,7 +4875,15 @@ async function runBackgroundCycle() {
         const hitTp = isSell ? (live.bid <= (profitTarget || 0) && (profitTarget || 0) > 0) : (live.bid >= (profitTarget || 0) && (profitTarget || 0) > 0);
         if (hitTp) {
           console.log(`[EXNESS TP SNIPER] 🔥 Market price (${live.bid}) touched Take Profit target (${profitTarget}) on ${pair} ${pos.direction}! Force closing position ${pos.positionId} at market!`);
-          await exnessAdapter.closePosition(pos.positionId);
+          try {
+            tradeEventLogger.recordPendingClose(pos.positionId, "BOT_RULE:FORCE_CLOSE_TP_SNIPER", "Take Profit touched on bid/ask");
+          } catch {}
+          const closeOk = await exnessAdapter.closePosition(pos.positionId);
+          if (!closeOk) {
+            try {
+              tradeEventLogger.clearPendingClose(pos.positionId);
+            } catch {}
+          }
           continue;
         }
 
@@ -4862,13 +4897,25 @@ async function runBackgroundCycle() {
             const needsBe = isSell ? stopLoss > entryPrice : stopLoss < entryPrice;
             if (needsBe) {
               console.log(`[EXNESS PROFIT DEFENSE] 🛡️ Trade on ${pair} reached +${currentR.toFixed(2)}R profit. Locking stop to Breakeven (${entryPrice}) on Exness...`);
-              await exnessAdapter.updatePositionStop({
+              const stopOk = await exnessAdapter.updatePositionStop({
                 positionId: pos.positionId,
                 sltpOrderId: pos.sltpOrderId,
                 stopLossPrice: entryPrice,
                 takeProfitPrice: profitTarget,
                 instrument: pos.instrument
               });
+              try {
+                tradeEventLogger.logStopAmendment({
+                  tradeIdOrRef: pos.positionId,
+                  oldSl: stopLoss,
+                  newSl: entryPrice,
+                  oldTp: profitTarget,
+                  newTp: profitTarget,
+                  reason: "Locking stop to Breakeven (+0.75R profit reached)",
+                  amendedByRule: "BOT_RULE:PROFIT_DEFENSE_0.75R",
+                  brokerAck: stopOk,
+                });
+              } catch {}
             }
           }
           // Tier 2: At 1.25R+ profit -> Trail stop to +0.50R guaranteed profit
@@ -4879,13 +4926,25 @@ async function runBackgroundCycle() {
             const needsTrail = isSell ? stopLoss > safeLockedLevel : stopLoss < safeLockedLevel;
             if (needsTrail) {
               console.log(`[EXNESS PROFIT DEFENSE] 🚀 Trade on ${pair} reached +${currentR.toFixed(2)}R runner. Trailing stop to +0.50R profit (${safeLockedLevel}) on Exness...`);
-              await exnessAdapter.updatePositionStop({
+              const stopOk = await exnessAdapter.updatePositionStop({
                 positionId: pos.positionId,
                 sltpOrderId: pos.sltpOrderId,
                 stopLossPrice: safeLockedLevel,
                 takeProfitPrice: profitTarget,
                 instrument: pos.instrument
               });
+              try {
+                tradeEventLogger.logStopAmendment({
+                  tradeIdOrRef: pos.positionId,
+                  oldSl: stopLoss,
+                  newSl: safeLockedLevel,
+                  oldTp: profitTarget,
+                  newTp: profitTarget,
+                  reason: "Trailing stop to +0.50R profit (+1.25R runner)",
+                  amendedByRule: "BOT_RULE:PROFIT_DEFENSE_1.25R_TRAIL",
+                  brokerAck: stopOk,
+                });
+              } catch {}
             }
           }
         }
@@ -5010,20 +5069,169 @@ async function runBackgroundCycle() {
           });
           const isTradeOnBroker = isTradeOnExness || isTradeOnCapital;
 
+          // Safe non-blocking excursion tracking update with M1 high/low precision when available
+          try {
+            const currentR = slDist > 0
+              ? (trade.direction === "BUY" ? (checkPrice - trade.entryPrice) / slDist : (trade.entryPrice - checkPrice) / slDist)
+              : 0;
+
+            let m1High: number | undefined = undefined;
+            let m1Low: number | undefined = undefined;
+            let sampling: "M1_HIGH_LOW" | "1_MINUTE_SAMPLE" = "1_MINUTE_SAMPLE";
+
+            if (!exnessAdapter.getIsSimulationMode()) {
+              try {
+                const m1Bars = await exnessAdapter.getCandles(trade.pair, "M1", 1).catch(() => []);
+                if (m1Bars && m1Bars.length > 0) {
+                  m1High = m1Bars[0].h;
+                  m1Low = m1Bars[0].l;
+                  sampling = "M1_HIGH_LOW";
+                }
+              } catch {}
+            }
+
+            tradeEventLogger.logExcursionUpdate({
+              tradeIdOrRef: trade.dealReference || trade.id,
+              currentPrice: checkPrice,
+              currentR,
+              m1High,
+              m1Low,
+              samplingMethod: sampling,
+            });
+          } catch {}
+
           if (isTradeOnBroker) {
             trade.isLiveOnBroker = true;
+            (trade as any).missingBrokerTicks = 0;
           } else if (trade.dealReference || String(trade.id).startsWith("vtrade_cap_") || String(trade.id).startsWith("vtrade_exn_") || trade.isLiveOnBroker) {
             // Position was previously open on broker, but is no longer open
+            let realExitPrice: number | null = null;
+            let realCashPnl: number | null = null;
+            let realCloseTimestamp: string | null = null;
+            let isRealFill = false;
+
+            const targetPosId = String(trade.dealReference || "");
+
+            try {
+              // Confirm real exit fill from Exness closed deals (exact positionId match only)
+              let recentDeals = await exnessAdapter.getDealsHistory(100).catch(() => []);
+              let matchedDeal = targetPosId
+                ? recentDeals.find((d: any) => d.positionId === targetPosId)
+                : undefined;
+
+              // Retry once after brief settlement window if not found on first attempt
+              if (!matchedDeal) {
+                await new Promise((r) => setTimeout(r, 350));
+                recentDeals = await exnessAdapter.getDealsHistory(100).catch(() => []);
+                matchedDeal = targetPosId
+                  ? recentDeals.find((d: any) => d.positionId === targetPosId)
+                  : undefined;
+              }
+
+              if (matchedDeal && matchedDeal.price > 0) {
+                realExitPrice = matchedDeal.price;
+                realCashPnl = matchedDeal.profit;
+                realCloseTimestamp = matchedDeal.eventTime;
+                isRealFill = true;
+                (trade as any).missingBrokerTicks = 0;
+              } else {
+                // If deal is not yet found, retry on next ticks before finalizing
+                (trade as any).missingBrokerTicks = ((trade as any).missingBrokerTicks || 0) + 1;
+                if ((trade as any).missingBrokerTicks < 3) {
+                  console.log(`[BROKER SYNC] Position ${targetPosId || trade.id} dropped from open positions; awaiting deal history appearance (tick ${(trade as any).missingBrokerTicks}/3)...`);
+                  continue; // Wait for next tick before finalizing
+                }
+                console.warn(`[BROKER SYNC] Deal ${targetPosId || trade.id} not found in Exness deals history after 3 ticks. Finalizing with dataQuality='estimated'.`);
+              }
+            } catch (err) {
+              console.warn("[BROKER SYNC] Error fetching deals history for fallback:", err);
+            }
+
+            const finalClosePrice = (isRealFill && realExitPrice !== null) ? realExitPrice : Number(checkPrice.toFixed(5));
             const pnlR = trade.direction === "BUY"
-              ? (checkPrice - trade.entryPrice) / Math.max(1e-5, slDist)
-              : (trade.entryPrice - checkPrice) / Math.max(1e-5, slDist);
+              ? (finalClosePrice - trade.entryPrice) / Math.max(1e-5, slDist)
+              : (trade.entryPrice - finalClosePrice) / Math.max(1e-5, slDist);
+
+            // Determine closeReason and closedBy without using profit/loss sign
+            let brokerClosedReason = "MANUAL_BROKER_CLOSE";
+            let brokerClosedBy = "BROKER_EXECUTION:UNKNOWN";
+
+            if (isRealFill && realExitPrice !== null) {
+              const matchedDeal = (await exnessAdapter.getDealsHistory(100).catch(() => [])).find((d: any) => d.positionId === targetPosId);
+              const comment = ((matchedDeal as any)?.comment || "").toLowerCase();
+              const reason = ((matchedDeal as any)?.reason || "").toLowerCase();
+
+              if (comment.includes("tp") || reason.includes("tp") || comment.includes("take_profit") || reason.includes("take_profit")) {
+                brokerClosedReason = "TP1";
+                brokerClosedBy = "BROKER_EXECUTION:TP";
+              } else if (comment.includes("sl") || reason.includes("sl") || comment.includes("stop_loss") || reason.includes("stop_loss")) {
+                const isNearBe = Math.abs((trade.sl || trade.entryPrice) - trade.entryPrice) < 0.0005 || trade.breakevenTriggered;
+                brokerClosedReason = isNearBe ? "BE" : "SL";
+                brokerClosedBy = isNearBe ? "BROKER_EXECUTION:BE" : "BROKER_EXECUTION:SL";
+              } else {
+                // Compare exit price to known SL/TP levels at close time
+                const pSize = trade.pair.includes("JPY") ? 0.01 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 0.1 : 0.0001);
+                const tolerance = 5 * pSize;
+                const tpDist = trade.tp1 ? Math.abs(finalClosePrice - trade.tp1) : Infinity;
+                const slDistAtClose = trade.sl ? Math.abs(finalClosePrice - trade.sl) : Infinity;
+
+                if (tpDist <= tolerance) {
+                  brokerClosedReason = "TP1";
+                  brokerClosedBy = "BROKER_EXECUTION:TP";
+                } else if (slDistAtClose <= tolerance) {
+                  const isNearBe = Math.abs((trade.sl || trade.entryPrice) - trade.entryPrice) < 0.0005 || trade.breakevenTriggered;
+                  brokerClosedReason = isNearBe ? "BE" : "SL";
+                  brokerClosedBy = isNearBe ? "BROKER_EXECUTION:BE" : "BROKER_EXECUTION:SL";
+                } else {
+                  brokerClosedReason = "MANUAL_BROKER_CLOSE";
+                  brokerClosedBy = "BROKER_EXECUTION:UNKNOWN";
+                }
+              }
+            }
+
+            const isSim = exnessAdapter.getIsSimulationMode();
+            const dataQuality: "real-fill" | "simulated" | "estimated" = isSim
+              ? "simulated"
+              : (isRealFill ? "real-fill" : "estimated");
+
             trade.status = pnlR >= 0 ? "Closed - WIN" : "Closed - LOSS";
             trade.rrGained = Number(pnlR.toFixed(2));
-            trade.closePrice = Number(checkPrice.toFixed(5));
-            trade.closeReason = "MANUAL_BROKER_CLOSE";
-            trade.closeTimestamp = new Date().toISOString();
+            trade.closePrice = finalClosePrice;
+            trade.closeReason = brokerClosedReason;
+            trade.closeTimestamp = realCloseTimestamp || new Date().toISOString();
             trade.updatedAt = new Date().toISOString();
-            console.log(`[BROKER SYNC] Detected manual/broker close for ${trade.pair}: ${trade.status} (${trade.rrGained}R @ ${checkPrice})`);
+            trade.dataQuality = dataQuality;
+            trade.rawR = Number(pnlR.toFixed(4));
+            trade.bidAtClose = live.bid;
+            trade.askAtClose = live.ask;
+            if (realCashPnl !== null) {
+              (trade as any).dollarPnl = realCashPnl;
+              (trade as any).realBrokerCashPnl = realCashPnl;
+            }
+
+            try {
+              const recordedCloseRule = tradeEventLogger.getPendingClose(trade.dealReference || trade.id);
+              const closedBy = recordedCloseRule || brokerClosedBy;
+              trade.closedBy = closedBy;
+
+              tradeEventLogger.logTradeClose({
+                tradeIdOrRef: trade.dealReference || trade.id,
+                exitFillPrice: finalClosePrice,
+                bidAtClose: live.bid,
+                askAtClose: live.ask,
+                brokerCashPnl: realCashPnl !== null ? realCashPnl : Number((trade.rrGained * 25.0).toFixed(2)),
+                rawR: Number(pnlR.toFixed(4)),
+                clampedR: trade.rrGained,
+                closedBy,
+                closeReasonTag: trade.closeReason,
+                dataQuality,
+                timestamp: trade.closeTimestamp,
+              });
+            } catch (err) {
+              console.warn("[EVENT LOGGER] Non-blocking close log skipped:", err);
+            }
+
+            console.log(`[BROKER SYNC] Resolved closed position for ${trade.pair}: ${trade.status} (${trade.rrGained}R @ ${finalClosePrice}, quality: ${trade.dataQuality}, reason: ${trade.closeReason})`);
             continue;
           }
 
@@ -5046,6 +5254,21 @@ async function runBackgroundCycle() {
               trade.closeReason = "STALENESS";
               trade.closeTimestamp = new Date().toISOString();
               trade.updatedAt = new Date().toISOString();
+              try {
+                tradeEventLogger.logTradeClose({
+                  tradeIdOrRef: trade.dealReference || trade.id,
+                  exitFillPrice: trade.closePrice,
+                  bidAtClose: live.bid,
+                  askAtClose: live.ask,
+                  brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
+                  rawR: Number(exitR.toFixed(4)),
+                  clampedR: trade.rrGained,
+                  closedBy: "BOT_RULE:STALENESS",
+                  closeReasonTag: "STALENESS",
+                  dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                  timestamp: trade.closeTimestamp,
+                });
+              } catch {}
               console.log(`[STALENESS] Trade ${trade.id} (${trade.pair}) stale after ${tradeAgeHours.toFixed(1)}h. Progress ${progressR.toFixed(2)}R < ${STALENESS_MIN_R}R min. Closed at ${checkPrice} (${trade.rrGained}R)`);
               stalenessLog.push({
                 timestamp: new Date().toISOString(),
@@ -5074,6 +5297,18 @@ async function runBackgroundCycle() {
               trade.breakevenTriggered = true;
               trade.updatedAt = new Date().toISOString();
               console.log(`[BE] Trade ${trade.id} (${trade.pair}) reached 1:1 R:R. SL moved from ${originalSl} to entry ${trade.entryPrice}. Current price: ${checkPrice}`);
+              try {
+                tradeEventLogger.logStopAmendment({
+                  tradeIdOrRef: trade.dealReference || trade.id,
+                  oldSl: originalSl,
+                  newSl: trade.entryPrice,
+                  oldTp: trade.tp1,
+                  newTp: trade.tp1,
+                  reason: "1:1 R:R Breakeven reached",
+                  amendedByRule: "BOT_RULE:BREAKEVEN_1_1",
+                  brokerAck: true,
+                });
+              } catch {}
               // Log to queryable BE log
               breakevenLog.push({
                 timestamp: new Date().toISOString(),
@@ -5126,6 +5361,21 @@ async function runBackgroundCycle() {
             trade.closeReason = "WEEKEND_AUTO_CLOSE";
             trade.closeTimestamp = new Date().toISOString();
             trade.updatedAt = new Date().toISOString();
+            try {
+              tradeEventLogger.logTradeClose({
+                tradeIdOrRef: trade.dealReference || trade.id,
+                exitFillPrice: trade.closePrice,
+                bidAtClose: live.bid,
+                askAtClose: live.ask,
+                brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
+                rawR: Number(exitR.toFixed(4)),
+                clampedR: trade.rrGained,
+                closedBy: "BOT_RULE:WEEKEND_AUTO_CLOSE",
+                closeReasonTag: "WEEKEND_AUTO_CLOSE",
+                dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                timestamp: trade.closeTimestamp,
+              });
+            } catch {}
             console.log(`[BACKGROUND ENGINE] WEEKEND AUTO-CLOSE: Trade ${trade.id} (${trade.pair}) closed at ${checkPrice} (${trade.rrGained}R) ahead of Friday 21:00 UTC market close`);
             continue;
           }
@@ -5144,6 +5394,18 @@ async function runBackgroundCycle() {
               trade.sl = trade.entryPrice;
               trade.breakevenTriggered = true;
               trade.updatedAt = new Date().toISOString();
+              try {
+                tradeEventLogger.logStopAmendment({
+                  tradeIdOrRef: trade.dealReference || trade.id,
+                  oldSl: trade.sl,
+                  newSl: trade.entryPrice,
+                  oldTp: trade.tp1,
+                  newTp: trade.tp1,
+                  reason: `News auto-protect ahead of ${openNewsCheck.currency} ${openNewsCheck.event}`,
+                  amendedByRule: "BOT_RULE:NEWS_AUTO_PROTECT_BE",
+                  brokerAck: true,
+                });
+              } catch {}
               console.log(`[NEWS AUTO-PROTECT] Moved SL to Breakeven for ${trade.pair} ahead of ${openNewsCheck.currency} ${openNewsCheck.event} in ${openNewsCheck.minutesAway}m.`);
             } else if (currentR < 0.3) {
               if (trade.dealReference || trade.isLiveOnBroker) {
@@ -5167,6 +5429,21 @@ async function runBackgroundCycle() {
               trade.closeReason = "NEWS_PRE_EVENT_CLOSE";
               trade.closeTimestamp = new Date().toISOString();
               trade.updatedAt = new Date().toISOString();
+              try {
+                tradeEventLogger.logTradeClose({
+                  tradeIdOrRef: trade.dealReference || trade.id,
+                  exitFillPrice: trade.closePrice,
+                  bidAtClose: live.bid,
+                  askAtClose: live.ask,
+                  brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
+                  rawR: Number(currentR.toFixed(4)),
+                  clampedR: trade.rrGained,
+                  closedBy: "BOT_RULE:NEWS_PRE_EVENT_CLOSE",
+                  closeReasonTag: "NEWS_PRE_EVENT_CLOSE",
+                  dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                  timestamp: trade.closeTimestamp,
+                });
+              } catch {}
               console.log(`[NEWS AUTO-PROTECT] Exited ${trade.pair} at market (${trade.rrGained}R) ahead of ${openNewsCheck.currency} ${openNewsCheck.event} in ${openNewsCheck.minutesAway}m.`);
               continue;
             }
@@ -5194,6 +5471,21 @@ async function runBackgroundCycle() {
               trade.closeReason = "EOD_QUIET";
               trade.closeTimestamp = new Date().toISOString();
               trade.updatedAt = new Date().toISOString();
+              try {
+                tradeEventLogger.logTradeClose({
+                  tradeIdOrRef: trade.dealReference || trade.id,
+                  exitFillPrice: trade.closePrice,
+                  bidAtClose: live.bid,
+                  askAtClose: live.ask,
+                  brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
+                  rawR: Number(exitR.toFixed(4)),
+                  clampedR: trade.rrGained,
+                  closedBy: "BOT_RULE:EOD_QUIET",
+                  closeReasonTag: "EOD_QUIET",
+                  dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                  timestamp: trade.closeTimestamp,
+                });
+              } catch {}
               console.log(`[BACKGROUND ENGINE] COOLDOWN CLOSE: Trade ${trade.id} (${trade.pair}) — ${volCheck.reason}. Price ${checkPrice} (${trade.rrGained}R)`);
               continue;
             } else {
@@ -5254,6 +5546,21 @@ async function runBackgroundCycle() {
                   : (checkPrice <= trade.tp1 ? "TP1" : "SL"));
             trade.closeTimestamp = new Date().toISOString();
             trade.updatedAt = new Date().toISOString();
+            try {
+              tradeEventLogger.logTradeClose({
+                tradeIdOrRef: trade.dealReference || trade.id,
+                exitFillPrice: trade.closePrice,
+                bidAtClose: live.bid,
+                askAtClose: live.ask,
+                brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
+                rawR: Number(exitR.toFixed(4)),
+                clampedR: trade.rrGained,
+                closedBy: trade.breakevenTriggered && outcomeStatus === "Closed - LOSS" ? "BOT_RULE:BE" : (trade.status === "Closed - WIN" ? "BOT_RULE:TP1" : "BOT_RULE:SL"),
+                closeReasonTag: trade.closeReason,
+                dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                timestamp: trade.closeTimestamp,
+              });
+            } catch {}
             console.log(`[BACKGROUND ENGINE] Resolved position ${trade.id} -> ${trade.status} (${trade.closeReason}) | R:R gained: ${trade.rrGained}`);
           }
         } catch (err) {

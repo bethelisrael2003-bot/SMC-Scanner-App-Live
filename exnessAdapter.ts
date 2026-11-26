@@ -39,6 +39,8 @@ export interface ExnessAccount {
   tradeMode: string;
   marginCallLevel?: string;
   stopoutLevel?: string;
+  isDemo?: boolean;
+  isSimulated?: boolean;
 }
 
 export interface ExnessCandle {
@@ -48,6 +50,7 @@ export interface ExnessCandle {
   l: number;
   c: number;
   v?: number;
+  isSimulated?: boolean;
 }
 
 export interface ExnessPosition {
@@ -62,6 +65,7 @@ export interface ExnessPosition {
   upl?: number;
   createTime: string;
   comment?: string;
+  isSimulated?: boolean;
 }
 
 export interface ExnessOrder {
@@ -77,6 +81,7 @@ export interface ExnessOrder {
   volume?: number;
   createTime?: string;
   updateTime?: string;
+  isSimulated?: boolean;
 }
 
 export interface ExnessDeal {
@@ -90,6 +95,9 @@ export interface ExnessDeal {
   commission: number;
   swap: number;
   eventTime: string;
+  comment?: string;
+  reason?: string;
+  isSimulated?: boolean;
 }
 
 export interface ExnessInstrumentCondition {
@@ -719,10 +727,10 @@ export class ExnessBrokerAdapter {
     if (this.isSimulationMode) {
       const usedMargin = this.simPositions.reduce((acc, p) => acc + (p.volume * 1000), 0);
       return {
-        accountId: this.config.accountId || "152706877",
+        accountId: this.config.accountId || "11001126925",
         currency: "USD",
         leverage: "1:2000",
-        accountName: this.config.isDemo ? "Standard Demo" : "Standard",
+        accountName: this.config.isDemo ? "Standard Demo (Simulated)" : "Standard",
         balance: this.simBalance,
         equity: this.simBalance + this.simPositions.reduce((acc, p) => acc + (p.upl || 0), 0),
         usedMargin,
@@ -730,6 +738,8 @@ export class ExnessBrokerAdapter {
         tradeMode: "trading_enabled",
         marginCallLevel: "60",
         stopoutLevel: "0",
+        isDemo: Boolean(this.config.isDemo),
+        isSimulated: true,
       };
     }
 
@@ -768,6 +778,8 @@ export class ExnessBrokerAdapter {
       usedMargin,
       freeMargin: equity - usedMargin,
       tradeMode: "trading_enabled",
+      isDemo: Boolean(this.config.isDemo),
+      isSimulated: false,
     };
   }
 
@@ -963,19 +975,66 @@ export class ExnessBrokerAdapter {
     const data = (await res.json()) as { candles?: any[] };
     const rawCandles = data.candles || [];
 
-    const candles: ExnessCandle[] = rawCandles.map((c: any) => ({
-      t: c.time,
-      o: c.open,
-      h: c.high,
-      l: c.low,
-      c: c.close,
-      v: c.volume,
-    }));
+    const candles: ExnessCandle[] = rawCandles
+      .filter((c: any) => c && typeof c.open === "number" && typeof c.high === "number" && typeof c.low === "number" && typeof c.close === "number" && c.high >= Math.max(c.open, c.close) && c.low <= Math.min(c.open, c.close) && c.open > 0 && !isNaN(new Date(c.time).getTime()))
+      .map((c: any) => ({
+        t: c.time,
+        o: c.open,
+        h: c.high,
+        l: c.low,
+        c: c.close,
+        v: c.volume,
+        isSimulated: false,
+      }));
 
     // Ensure strictly oldest-first ordering
     candles.sort((a, b) => new Date(a.t).getTime() - new Date(b.t).getTime());
 
-    return candles;
+    // Deduplicate identical timestamps
+    const deduped: ExnessCandle[] = [];
+    const seenTimes = new Set<string>();
+    for (const c of candles) {
+      if (!seenTimes.has(c.t)) {
+        seenTimes.add(c.t);
+        deduped.push(c);
+      }
+    }
+
+    return deduped;
+  }
+
+  /**
+   * Confirms actual broker position existence, volume, and open price after order ACK.
+   */
+  public async confirmPositionFill(
+    instrument: string,
+    direction: "buy" | "sell",
+    expectedVolume: number,
+    timeoutMs = 4000
+  ): Promise<ExnessPosition | null> {
+    const cleanInstrument = APEX_TO_EXNESS_MAP[instrument] || instrument.replace("/", "");
+    if (this.isSimulationMode) {
+      const pos = this.simPositions.find(
+        (p) => p.instrument === cleanInstrument && p.direction === direction && Math.abs(p.volume - expectedVolume) < 0.001
+      );
+      return pos || null;
+    }
+    const startTime = Date.now();
+    while (Date.now() - startTime < timeoutMs) {
+      try {
+        const snapshot = await this.getSnapshot();
+        const pos = snapshot.positions.find(
+          (p) => p.instrument === cleanInstrument && p.direction === direction && Math.abs(p.volume - expectedVolume) < 0.001
+        );
+        if (pos) {
+          return pos;
+        }
+      } catch {
+        // Retry next poll cycle
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return null;
   }
 
   /**
@@ -990,7 +1049,41 @@ export class ExnessBrokerAdapter {
     comment?: string;
   }): Promise<ExnessAckResponse> {
     const cleanInstrument = APEX_TO_EXNESS_MAP[params.instrument] || params.instrument.replace("/", "");
-    const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument] || { pointDigits: 5 };
+    const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument];
+    if (!spec) {
+      throw new Error(`Exness order rejected: Unknown instrument '${cleanInstrument}'. Fallback prohibited.`);
+    }
+
+    if (!this.config.isDemo) {
+      throw new Error("CRITICAL SAFETY REJECTION: Live broker execution is strictly prohibited. Only Exness Demo accounts are permitted.");
+    }
+
+    if (params.side !== "buy" && params.side !== "sell") {
+      throw new Error(`Exness order rejected: Invalid side '${params.side}'. Must be 'buy' or 'sell'.`);
+    }
+
+    if (typeof params.volume !== "number" || params.volume <= 0 || isNaN(params.volume) || !isFinite(params.volume)) {
+      throw new Error(`Exness order rejected: Invalid volume '${params.volume}'.`);
+    }
+
+    if (params.volume < spec.volumeMin) {
+      throw new Error(`Exness order rejected: Volume ${params.volume} is below minimum allowed volume of ${spec.volumeMin} lots.`);
+    }
+
+    if (params.volume > spec.volumeMax) {
+      throw new Error(`Exness order rejected: Volume ${params.volume} exceeds maximum allowed volume of ${spec.volumeMax} lots.`);
+    }
+
+    const steps = Math.round(params.volume / spec.volumeStep);
+    const alignedVolume = Number((steps * spec.volumeStep).toFixed(2));
+    if (Math.abs(params.volume - alignedVolume) > 1e-5) {
+      throw new Error(`Exness order rejected: Volume ${params.volume} is not a valid multiple of step ${spec.volumeStep}.`);
+    }
+
+    if (params.stopLossPrice !== undefined && (params.stopLossPrice <= 0 || isNaN(params.stopLossPrice) || !isFinite(params.stopLossPrice))) {
+      throw new Error("Exness order rejected: Stop loss price must be a valid positive number.");
+    }
+
     const volumeStr = params.volume.toFixed(2);
 
     const idempotencyKey = `apex-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -1008,6 +1101,7 @@ export class ExnessBrokerAdapter {
         createTime: new Date().toISOString(),
         comment: params.comment,
         upl: 0,
+        isSimulated: true,
       };
       this.simPositions.push(newPos);
       return {
@@ -1082,6 +1176,10 @@ export class ExnessBrokerAdapter {
   }): Promise<boolean> {
     const cleanInstrument = params.instrument ? (APEX_TO_EXNESS_MAP[params.instrument] || params.instrument.replace("/", "")) : "EURUSD";
     const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument] || { pointDigits: 5 };
+
+    if (!this.config.isDemo) {
+      throw new Error("CRITICAL SAFETY REJECTION: Live broker modification is strictly prohibited. Only Exness Demo accounts are permitted.");
+    }
 
     if (this.isSimulationMode) {
       const pos = this.simPositions.find((p) => p.positionId === params.positionId);
@@ -1167,9 +1265,30 @@ export class ExnessBrokerAdapter {
    * Closes an open position at market.
    */
   public async closePosition(positionId: string, volume?: number): Promise<boolean> {
+    if (!this.config.isDemo) {
+      throw new Error("CRITICAL SAFETY REJECTION: Live broker closure is strictly prohibited. Only Exness Demo accounts are permitted.");
+    }
+
     if (this.isSimulationMode) {
       const idx = this.simPositions.findIndex((p) => p.positionId === positionId);
       if (idx >= 0) {
+        if (volume !== undefined && volume > 0 && volume < this.simPositions[idx].volume) {
+          const closedVol = volume;
+          this.simPositions[idx].volume = Number((this.simPositions[idx].volume - closedVol).toFixed(2));
+          this.simDeals.push({
+            dealId: `deal_${Date.now()}`,
+            positionId: this.simPositions[idx].positionId,
+            instrument: this.simPositions[idx].instrument,
+            direction: this.simPositions[idx].direction,
+            volume: closedVol,
+            price: this.simPositions[idx].openPrice,
+            profit: 0,
+            commission: 0,
+            swap: 0,
+            eventTime: new Date().toISOString(),
+          });
+          return true;
+        }
         const closed = this.simPositions.splice(idx, 1)[0];
         this.simDeals.push({
           dealId: `deal_${Date.now()}`,
@@ -1237,7 +1356,10 @@ export class ExnessBrokerAdapter {
       signal: AbortSignal.timeout(15000),
     });
 
-    if (!res.ok) return [];
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Exness deals history retrieval failed: HTTP ${res.status} - ${errText}`);
+    }
 
     const data = (await res.json()) as { deals?: any[] };
     const rawDeals = data.deals || [];
@@ -1253,6 +1375,9 @@ export class ExnessBrokerAdapter {
       commission: parseFloat(d.deal?.commission || d.commission || "0"),
       swap: parseFloat(d.deal?.swap || d.swap || "0"),
       eventTime: d.event_time || new Date().toISOString(),
+      comment: d.deal?.comment || d.comment || "",
+      reason: d.deal?.reason || d.reason || "",
+      isSimulated: false,
     }));
   }
 
@@ -1284,6 +1409,7 @@ export class ExnessBrokerAdapter {
         l: Number(low.toFixed(dec)),
         c: Number(close.toFixed(dec)),
         v: Math.round(100 + Math.random() * 500),
+        isSimulated: true,
       });
     }
 
