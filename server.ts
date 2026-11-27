@@ -4861,92 +4861,111 @@ async function runBackgroundCycle() {
     try {
       const exnSnap = await exnessAdapter.getSnapshot();
       for (const pos of exnSnap.positions) {
-        const pair = EXNESS_TO_APEX_MAP[pos.instrument] || pos.instrument;
-        const live = await getLivePrice(pair);
-        if (!live) continue;
+        try {
+          const pair = EXNESS_TO_APEX_MAP[pos.instrument] || pos.instrument;
+          const live = await getLivePrice(pair);
+          if (!live) continue;
 
-        const isSell = pos.direction === "sell";
-        const entryPrice = pos.openPrice;
-        const profitTarget = pos.takeProfitPrice;
-        const stopLoss = pos.stopLossPrice;
-        const slDist = stopLoss ? Math.abs(entryPrice - stopLoss) : 0.01;
+          const isSell = pos.direction === "sell";
+          const entryPrice = pos.openPrice;
+          const profitTarget = pos.takeProfitPrice;
+          const stopLoss = pos.stopLossPrice;
+          const slDist = stopLoss ? Math.abs(entryPrice - stopLoss) : 0.01;
 
-        // CHECK 1: FORCE-CLOSE TAKE PROFIT
-        const hitTp = isSell ? (live.bid <= (profitTarget || 0) && (profitTarget || 0) > 0) : (live.bid >= (profitTarget || 0) && (profitTarget || 0) > 0);
-        if (hitTp) {
-          console.log(`[EXNESS TP SNIPER] 🔥 Market price (${live.bid}) touched Take Profit target (${profitTarget}) on ${pair} ${pos.direction}! Force closing position ${pos.positionId} at market!`);
-          try {
-            tradeEventLogger.recordPendingClose(pos.positionId, "BOT_RULE:FORCE_CLOSE_TP_SNIPER", "Take Profit touched on bid/ask");
-          } catch {}
-          const closeOk = await exnessAdapter.closePosition(pos.positionId);
-          if (!closeOk) {
+          // CHECK 1: FORCE-CLOSE TAKE PROFIT
+          const hitTp = isSell ? (live.bid <= (profitTarget || 0) && (profitTarget || 0) > 0) : (live.bid >= (profitTarget || 0) && (profitTarget || 0) > 0);
+          if (hitTp) {
+            console.log(`[EXNESS TP SNIPER] 🔥 Market price (${live.bid}) touched Take Profit target (${profitTarget}) on ${pair} ${pos.direction}! Force closing position ${pos.positionId} at market!`);
             try {
-              tradeEventLogger.clearPendingClose(pos.positionId);
+              tradeEventLogger.recordPendingClose(pos.positionId, "BOT_RULE:FORCE_CLOSE_TP_SNIPER", "Take Profit touched on bid/ask");
             } catch {}
-          }
-          continue;
-        }
-
-        // CHECK 2: TIERED PROFIT DEFENSE (BE at 0.75R, trail at 1.25R)
-        if (slDist > 0 && stopLoss) {
-          const currentGainDist = isSell ? entryPrice - live.ask : live.bid - entryPrice;
-          const currentR = currentGainDist / slDist;
-
-          // Tier 1: At 0.75R profit -> Lock stop to Breakeven (entryPrice)
-          if (currentR >= 0.75 && currentR < 1.25) {
-            const needsBe = isSell ? stopLoss > entryPrice : stopLoss < entryPrice;
-            if (needsBe) {
-              console.log(`[EXNESS PROFIT DEFENSE] 🛡️ Trade on ${pair} reached +${currentR.toFixed(2)}R profit. Locking stop to Breakeven (${entryPrice}) on Exness...`);
-              const stopOk = await exnessAdapter.updatePositionStop({
-                positionId: pos.positionId,
-                sltpOrderId: pos.sltpOrderId,
-                stopLossPrice: entryPrice,
-                takeProfitPrice: profitTarget,
-                instrument: pos.instrument
-              });
+            let closeOk = false;
+            try {
+              closeOk = await exnessAdapter.closePosition(pos.positionId);
+            } catch (closeErr: any) {
+              console.error(`[EXNESS TP SNIPER] Failed to close position ${pos.positionId} at market:`, closeErr.message);
+            }
+            if (!closeOk) {
               try {
-                tradeEventLogger.logStopAmendment({
-                  tradeIdOrRef: pos.positionId,
-                  oldSl: stopLoss,
-                  newSl: entryPrice,
-                  oldTp: profitTarget,
-                  newTp: profitTarget,
-                  reason: "Locking stop to Breakeven (+0.75R profit reached)",
-                  amendedByRule: "BOT_RULE:PROFIT_DEFENSE_0.75R",
-                  brokerAck: stopOk,
-                });
+                tradeEventLogger.clearPendingClose(pos.positionId);
               } catch {}
             }
+            continue;
           }
-          // Tier 2: At 1.25R+ profit -> Trail stop to +0.50R guaranteed profit
-          else if (currentR >= 1.25) {
-            const lockedProfitLevel = isSell ? entryPrice - 0.5 * slDist : entryPrice + 0.5 * slDist;
-            const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
-            const safeLockedLevel = Number(lockedProfitLevel.toFixed(decDigits));
-            const needsTrail = isSell ? stopLoss > safeLockedLevel : stopLoss < safeLockedLevel;
-            if (needsTrail) {
-              console.log(`[EXNESS PROFIT DEFENSE] 🚀 Trade on ${pair} reached +${currentR.toFixed(2)}R runner. Trailing stop to +0.50R profit (${safeLockedLevel}) on Exness...`);
-              const stopOk = await exnessAdapter.updatePositionStop({
-                positionId: pos.positionId,
-                sltpOrderId: pos.sltpOrderId,
-                stopLossPrice: safeLockedLevel,
-                takeProfitPrice: profitTarget,
-                instrument: pos.instrument
-              });
-              try {
-                tradeEventLogger.logStopAmendment({
-                  tradeIdOrRef: pos.positionId,
-                  oldSl: stopLoss,
-                  newSl: safeLockedLevel,
-                  oldTp: profitTarget,
-                  newTp: profitTarget,
-                  reason: "Trailing stop to +0.50R profit (+1.25R runner)",
-                  amendedByRule: "BOT_RULE:PROFIT_DEFENSE_1.25R_TRAIL",
-                  brokerAck: stopOk,
-                });
-              } catch {}
+
+          // CHECK 2: TIERED PROFIT DEFENSE (BE at 0.75R, trail at 1.25R)
+          if (slDist > 0 && stopLoss) {
+            const currentGainDist = isSell ? entryPrice - live.ask : live.bid - entryPrice;
+            const currentR = currentGainDist / slDist;
+
+            // Tier 1: At 0.75R profit -> Lock stop to Breakeven (entryPrice)
+            if (currentR >= 0.75 && currentR < 1.25) {
+              const needsBe = isSell ? stopLoss > entryPrice : stopLoss < entryPrice;
+              if (needsBe) {
+                console.log(`[EXNESS PROFIT DEFENSE] 🛡️ Trade on ${pair} reached +${currentR.toFixed(2)}R profit. Locking stop to Breakeven (${entryPrice}) on Exness...`);
+                let stopOk = false;
+                try {
+                  stopOk = await exnessAdapter.updatePositionStop({
+                    positionId: pos.positionId,
+                    sltpOrderId: pos.sltpOrderId,
+                    stopLossPrice: entryPrice,
+                    takeProfitPrice: profitTarget,
+                    instrument: pos.instrument
+                  });
+                } catch (stopErr: any) {
+                  console.error(`[EXNESS PROFIT DEFENSE] Failed to lock stop to Breakeven for ${pos.positionId}:`, stopErr.message);
+                }
+                try {
+                  tradeEventLogger.logStopAmendment({
+                    tradeIdOrRef: pos.positionId,
+                    oldSl: stopLoss,
+                    newSl: entryPrice,
+                    oldTp: profitTarget,
+                    newTp: profitTarget,
+                    reason: "Locking stop to Breakeven (+0.75R profit reached)",
+                    amendedByRule: "BOT_RULE:PROFIT_DEFENSE_0.75R",
+                    brokerAck: stopOk,
+                  });
+                } catch {}
+              }
+            }
+            // Tier 2: At 1.25R+ profit -> Trail stop to +0.50R guaranteed profit
+            else if (currentR >= 1.25) {
+              const lockedProfitLevel = isSell ? entryPrice - 0.5 * slDist : entryPrice + 0.5 * slDist;
+              const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
+              const safeLockedLevel = Number(lockedProfitLevel.toFixed(decDigits));
+              const needsTrail = isSell ? stopLoss > safeLockedLevel : stopLoss < safeLockedLevel;
+              if (needsTrail) {
+                console.log(`[EXNESS PROFIT DEFENSE] 🚀 Trade on ${pair} reached +${currentR.toFixed(2)}R runner. Trailing stop to +0.50R profit (${safeLockedLevel}) on Exness...`);
+                let stopOk = false;
+                try {
+                  stopOk = await exnessAdapter.updatePositionStop({
+                    positionId: pos.positionId,
+                    sltpOrderId: pos.sltpOrderId,
+                    stopLossPrice: safeLockedLevel,
+                    takeProfitPrice: profitTarget,
+                    instrument: pos.instrument
+                  });
+                } catch (stopErr: any) {
+                  console.error(`[EXNESS PROFIT DEFENSE] Failed to trail stop for ${pos.positionId}:`, stopErr.message);
+                }
+                try {
+                  tradeEventLogger.logStopAmendment({
+                    tradeIdOrRef: pos.positionId,
+                    oldSl: stopLoss,
+                    newSl: safeLockedLevel,
+                    oldTp: profitTarget,
+                    newTp: profitTarget,
+                    reason: "Trailing stop to +0.50R profit (+1.25R runner)",
+                    amendedByRule: "BOT_RULE:PROFIT_DEFENSE_1.25R_TRAIL",
+                    brokerAck: stopOk,
+                  });
+                } catch {}
+              }
             }
           }
+        } catch (posErr: any) {
+          console.error(`[EXNESS WATCHER] Error processing position ${pos.positionId}:`, posErr.message);
         }
       }
     } catch (err) {
@@ -5260,12 +5279,11 @@ async function runBackgroundCycle() {
                   exitFillPrice: trade.closePrice,
                   bidAtClose: live.bid,
                   askAtClose: live.ask,
-                  brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
                   rawR: Number(exitR.toFixed(4)),
                   clampedR: trade.rrGained,
                   closedBy: "BOT_RULE:STALENESS",
                   closeReasonTag: "STALENESS",
-                  dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                  dataQuality: "estimated",
                   timestamp: trade.closeTimestamp,
                 });
               } catch {}
@@ -5306,7 +5324,7 @@ async function runBackgroundCycle() {
                   newTp: trade.tp1,
                   reason: "1:1 R:R Breakeven reached",
                   amendedByRule: "BOT_RULE:BREAKEVEN_1_1",
-                  brokerAck: true,
+                  brokerAck: Boolean(trade.dealReference || trade.isLiveOnBroker),
                 });
               } catch {}
               // Log to queryable BE log
@@ -5367,12 +5385,11 @@ async function runBackgroundCycle() {
                 exitFillPrice: trade.closePrice,
                 bidAtClose: live.bid,
                 askAtClose: live.ask,
-                brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
                 rawR: Number(exitR.toFixed(4)),
                 clampedR: trade.rrGained,
                 closedBy: "BOT_RULE:WEEKEND_AUTO_CLOSE",
                 closeReasonTag: "WEEKEND_AUTO_CLOSE",
-                dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                dataQuality: "estimated",
                 timestamp: trade.closeTimestamp,
               });
             } catch {}
@@ -5391,19 +5408,20 @@ async function runBackgroundCycle() {
               : (trade.entryPrice - checkPrice) / Math.max(1e-5, slDist);
 
             if (currentR >= 0.5 && !trade.breakevenTriggered) {
+              const oldSl = trade.sl;
               trade.sl = trade.entryPrice;
               trade.breakevenTriggered = true;
               trade.updatedAt = new Date().toISOString();
               try {
                 tradeEventLogger.logStopAmendment({
                   tradeIdOrRef: trade.dealReference || trade.id,
-                  oldSl: trade.sl,
+                  oldSl,
                   newSl: trade.entryPrice,
                   oldTp: trade.tp1,
                   newTp: trade.tp1,
                   reason: `News auto-protect ahead of ${openNewsCheck.currency} ${openNewsCheck.event}`,
                   amendedByRule: "BOT_RULE:NEWS_AUTO_PROTECT_BE",
-                  brokerAck: true,
+                  brokerAck: Boolean(trade.dealReference || trade.isLiveOnBroker),
                 });
               } catch {}
               console.log(`[NEWS AUTO-PROTECT] Moved SL to Breakeven for ${trade.pair} ahead of ${openNewsCheck.currency} ${openNewsCheck.event} in ${openNewsCheck.minutesAway}m.`);
@@ -5435,12 +5453,11 @@ async function runBackgroundCycle() {
                   exitFillPrice: trade.closePrice,
                   bidAtClose: live.bid,
                   askAtClose: live.ask,
-                  brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
                   rawR: Number(currentR.toFixed(4)),
                   clampedR: trade.rrGained,
                   closedBy: "BOT_RULE:NEWS_PRE_EVENT_CLOSE",
                   closeReasonTag: "NEWS_PRE_EVENT_CLOSE",
-                  dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                  dataQuality: "estimated",
                   timestamp: trade.closeTimestamp,
                 });
               } catch {}
@@ -5477,12 +5494,11 @@ async function runBackgroundCycle() {
                   exitFillPrice: trade.closePrice,
                   bidAtClose: live.bid,
                   askAtClose: live.ask,
-                  brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
                   rawR: Number(exitR.toFixed(4)),
                   clampedR: trade.rrGained,
                   closedBy: "BOT_RULE:EOD_QUIET",
                   closeReasonTag: "EOD_QUIET",
-                  dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                  dataQuality: "estimated",
                   timestamp: trade.closeTimestamp,
                 });
               } catch {}
@@ -5552,12 +5568,11 @@ async function runBackgroundCycle() {
                 exitFillPrice: trade.closePrice,
                 bidAtClose: live.bid,
                 askAtClose: live.ask,
-                brokerCashPnl: Number((trade.rrGained * 25.0).toFixed(2)),
                 rawR: Number(exitR.toFixed(4)),
                 clampedR: trade.rrGained,
                 closedBy: trade.breakevenTriggered && outcomeStatus === "Closed - LOSS" ? "BOT_RULE:BE" : (trade.status === "Closed - WIN" ? "BOT_RULE:TP1" : "BOT_RULE:SL"),
                 closeReasonTag: trade.closeReason,
-                dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+                dataQuality: "estimated",
                 timestamp: trade.closeTimestamp,
               });
             } catch {}
@@ -8820,7 +8835,12 @@ app.post(["/api/capital/close-position", "/api/broker/close-position"], async (r
   let success = false;
   const isExnId = dealId.startsWith("pos_") || dealId.startsWith("exn_") || /^[0-9]{6,12}$/.test(dealId);
   if (isExnId) {
-    success = await exnessAdapter.closePosition(dealId);
+    try {
+      success = await exnessAdapter.closePosition(dealId);
+    } catch (err: any) {
+      console.error(`[API] Failed to close Exness position ${dealId}:`, err.message);
+      success = false;
+    }
   } else {
     success = await closeCapitalPosition(dealId);
   }
@@ -8833,12 +8853,17 @@ app.post(["/api/capital/update-stop", "/api/broker/update-stop"], async (req, re
   let success = false;
   const isExnId = dealId.startsWith("pos_") || dealId.startsWith("exn_") || /^[0-9]{6,12}$/.test(dealId);
   if (isExnId) {
-    success = await exnessAdapter.updatePositionStop({
-      positionId: dealId,
-      stopLossPrice: newStopLevel,
-      takeProfitPrice: profitLevel,
-      instrument
-    });
+    try {
+      success = await exnessAdapter.updatePositionStop({
+        positionId: dealId,
+        stopLossPrice: newStopLevel,
+        takeProfitPrice: profitLevel,
+        instrument
+      });
+    } catch (err: any) {
+      console.error(`[API] Failed to update Exness stop for ${dealId}:`, err.message);
+      success = false;
+    }
   } else {
     success = await updateCapitalPositionStop(dealId, newStopLevel, profitLevel);
   }

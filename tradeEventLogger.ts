@@ -63,7 +63,7 @@ export interface TradeEventLogEntry {
     exitFillPrice: number | "UNKNOWN";
     bidAtClose: number;
     askAtClose: number;
-    brokerCashPnl: number;
+    brokerCashPnl?: number;
     rawR: number;
     clampedR?: number;
     closeReasonTag: string;
@@ -119,7 +119,7 @@ export interface TradeCloseEventInput {
   exitFillPrice: number | "UNKNOWN";
   bidAtClose: number;
   askAtClose: number;
-  brokerCashPnl: number;
+  brokerCashPnl?: number;
   rawR: number;
   clampedR?: number;
   closedBy: string;
