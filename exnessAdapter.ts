@@ -1527,6 +1527,25 @@ export class ExnessBrokerAdapter {
     }));
   }
 
+  public async getRawDealsPayload(limit: number = 20): Promise<any> {
+    if (this.isSimulationMode) return { simulation: true };
+    const accessPoint = await this.resolveAccessPoint();
+    const defaultFrom = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const pathWithQuery = `/v1/history/accounts/${this.config.accountId}/deals?from=${encodeURIComponent(defaultFrom)}&limit=${limit}`;
+    const headers = generateSignedHeaders({
+      apiKey: this.config.apiKey,
+      privateKey: this.privateKeyObj!,
+      method: "GET",
+      pathWithQuery,
+    });
+    const res = await fetch(`${accessPoint}${pathWithQuery}`, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(15000),
+    });
+    return await res.json();
+  }
+
   /**
    * Generates realistic simulated candles for sandbox testing without network calls.
    */

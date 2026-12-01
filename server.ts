@@ -7475,6 +7475,15 @@ app.post("/api/admin/cleanup", async (req, res) => {
   }
 });
 
+app.get("/api/broker/raw-deals", async (req, res) => {
+  try {
+    const raw = await exnessAdapter.getRawDealsPayload(30);
+    res.json(raw);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Annotate a trade with a data-quality flag (e.g. mark a corrupted record).
 // Flagged trades remain visible in history but are EXCLUDED from win-rate/R
 // statistics (user decision 2026-09-11: annotate, don't delete).
