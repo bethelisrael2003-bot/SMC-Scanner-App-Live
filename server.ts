@@ -5437,6 +5437,9 @@ async function runBackgroundCycle() {
           // Breakeven logic guard: If price hits a 1:1 R:R distance, set virtual SL to Entry Price
           // Part 2: Confirmed active, correct, and independent of manual tagging.
           // Applies to ALL system-generated trades (status === "Open") automatically.
+          // Breakeven logic guard: If price hits a 1:1 R:R distance, set virtual SL to Entry Price
+          // Part 2: Confirmed active, correct, and independent of manual tagging.
+          // Applies to ALL system-generated trades (status === "Open") automatically.
           if (!trade.breakevenTriggered && slDist > 0) {
             const hitBreakeven = trade.direction === "BUY"
               ? checkPrice >= trade.entryPrice + slDist
@@ -5448,16 +5451,60 @@ async function runBackgroundCycle() {
               trade.breakevenTriggered = true;
               trade.updatedAt = new Date().toISOString();
               console.log(`[BE] Trade ${trade.id} (${trade.pair}) reached 1:1 R:R. SL moved from ${originalSl} to entry ${trade.entryPrice}. Current price: ${checkPrice}`);
+
+              // ── TARGET 1 & 4: SYNC BREAKEVEN STOP TO EXNESS BROKER WITH FREEZE LEVEL BUFFER ──
+              const decDigits = trade.pair.includes("JPY") ? 3 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 2 : 5);
+              const minBrokerStopDist = trade.pair.includes("JPY") ? 0.15 : (trade.pair.includes("XAG") ? 0.25 : (trade.pair.includes("XAU") ? 3.0 : 0.0008));
+              const targetBePrice = Number(trade.entryPrice.toFixed(decDigits));
+
+              // Verify current market price is at least minBrokerStopDist away from targetBePrice (freeze level check)
+              const distFromCurrent = trade.direction === "BUY"
+                ? (checkPrice - targetBePrice)
+                : (targetBePrice - checkPrice);
+
+              let brokerStopPrice = targetBePrice;
+              if (distFromCurrent < minBrokerStopDist) {
+                // Safety buffer (5% extra) to strictly satisfy Exness freeze/stop level requirements
+                const bufferedMin = Number((minBrokerStopDist * 1.05).toFixed(decDigits));
+                brokerStopPrice = trade.direction === "BUY"
+                  ? Number((checkPrice - bufferedMin).toFixed(decDigits))
+                  : Number((checkPrice + bufferedMin).toFixed(decDigits));
+                console.warn(`[EXNESS BE FREEZE BUFFER] Current price ${checkPrice} is within freeze level (${distFromCurrent.toFixed(decDigits)} < ${minBrokerStopDist}). Adjusted broker stop to safe buffer level: ${brokerStopPrice}`);
+              }
+
+              if (trade.dealReference || isTradeOnExness) {
+                const exnPos = exnOpenPositions.find((p: any) => 
+                  p.positionId === trade.dealReference ||
+                  (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
+                );
+                const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
+                if (targetPosId) {
+                  try {
+                    console.log(`[EXNESS BE SYNC] 🛡️ Updating Stop Loss on Exness position #${targetPosId} for ${trade.pair} to Breakeven level ${brokerStopPrice}...`);
+                    const brokerSuccess = await exnessAdapter.updatePositionStop({
+                      positionId: targetPosId,
+                      sltpOrderId: exnPos?.sltpOrderId,
+                      stopLossPrice: brokerStopPrice,
+                      takeProfitPrice: trade.tp1,
+                      instrument: trade.pair
+                    });
+                    console.log(`[EXNESS BE SYNC] Stop Loss amendment on Exness position #${targetPosId}: ${brokerSuccess ? "CONFIRMED SUCCESS" : "FAILED / REJECTED"}`);
+                  } catch (beErr: any) {
+                    console.error(`[EXNESS BE SYNC ERROR] Failed to move SL to Breakeven on Exness position #${targetPosId}:`, beErr.message);
+                  }
+                }
+              }
+
               try {
                 tradeEventLogger.logStopAmendment({
                   tradeIdOrRef: trade.dealReference || trade.id,
                   oldSl: originalSl,
-                  newSl: trade.entryPrice,
+                  newSl: brokerStopPrice,
                   oldTp: trade.tp1,
                   newTp: trade.tp1,
                   reason: "1:1 R:R Breakeven reached",
                   amendedByRule: "BOT_RULE:BREAKEVEN_1_1",
-                  brokerAck: Boolean(trade.dealReference || trade.isLiveOnBroker),
+                  brokerAck: Boolean(trade.dealReference || trade.isLiveOnBroker || isTradeOnExness),
                 });
               } catch {}
               // Log to queryable BE log
@@ -5468,7 +5515,7 @@ async function runBackgroundCycle() {
                 direction: trade.direction,
                 entryPrice: trade.entryPrice,
                 originalSl,
-                newSl: trade.entryPrice,
+                newSl: brokerStopPrice,
                 triggerPrice: checkPrice,
                 rrAtTrigger: 1.0,
               });
@@ -5488,16 +5535,31 @@ async function runBackgroundCycle() {
           const dowNow = nowUtc.getUTCDay();
           const gmtHour = nowUtc.getUTCHours() + nowUtc.getUTCMinutes() / 60;
           if (dowNow === 5 && gmtHour >= 20.0) {
-            if (trade.dealReference || trade.isLiveOnBroker) {
+            if (trade.dealReference || trade.isLiveOnBroker || isTradeOnExness) {
               try {
-                const openBrokerPositions = await getCapitalOpenPositions();
-                const brokerPos = openBrokerPositions.find((p: any) => {
-                  const pEpic = p.position?.epic || p.market?.epic || p.market?.instrumentName;
-                  return doesBrokerPositionMatchTrade(trade.pair, pEpic);
-                });
-                if (brokerPos && brokerPos.position?.dealId) {
-                  console.log(`[WEEKEND AUTO-FLATTEN] Closing Capital.com deal ${brokerPos.position.dealId} for ${trade.pair}...`);
-                  await closeCapitalPosition(brokerPos.position.dealId);
+                // ── TARGET 2: EXNESS PRIMARY BROKER WEEKEND AUTO-FLATTENER ──
+                const exnPos = exnOpenPositions.find((p: any) => 
+                  p.positionId === trade.dealReference ||
+                  (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
+                );
+                const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
+                if (targetPosId) {
+                  console.log(`[WEEKEND AUTO-FLATTEN] Closing Exness position #${targetPosId} for ${trade.pair} ahead of Friday market close...`);
+                  const closed = await exnessAdapter.closePosition(targetPosId);
+                  console.log(`[WEEKEND AUTO-FLATTEN] Exness position #${targetPosId} close status: ${closed ? "CONFIRMED CLOSED" : "FAILED / REJECTED"}`);
+                }
+
+                // Legacy Capital.com flattener (preserved only if Capital sync is enabled)
+                if (!activeTradingConfig.disableCapitalSync) {
+                  const openBrokerPositions = await getCapitalOpenPositions();
+                  const brokerPos = openBrokerPositions.find((p: any) => {
+                    const pEpic = p.position?.epic || p.market?.epic || p.market?.instrumentName;
+                    return doesBrokerPositionMatchTrade(trade.pair, pEpic);
+                  });
+                  if (brokerPos && brokerPos.position?.dealId) {
+                    console.log(`[WEEKEND AUTO-FLATTEN] Closing Capital.com deal ${brokerPos.position.dealId} for ${trade.pair}...`);
+                    await closeCapitalPosition(brokerPos.position.dealId);
+                  }
                 }
               } catch (err) {
                 console.error(`[WEEKEND AUTO-FLATTEN] Error closing broker position for ${trade.pair}:`, err);
@@ -5545,30 +5607,86 @@ async function runBackgroundCycle() {
               trade.sl = trade.entryPrice;
               trade.breakevenTriggered = true;
               trade.updatedAt = new Date().toISOString();
+
+              // ── TARGET 3A & 4: SYNC NEWS BREAKEVEN TO EXNESS WITH FREEZE BUFFER ──
+              const decDigits = trade.pair.includes("JPY") ? 3 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 2 : 5);
+              const minBrokerStopDist = trade.pair.includes("JPY") ? 0.15 : (trade.pair.includes("XAG") ? 0.25 : (trade.pair.includes("XAU") ? 3.0 : 0.0008));
+              const targetBePrice = Number(trade.entryPrice.toFixed(decDigits));
+
+              const distFromCurrent = trade.direction === "BUY"
+                ? (checkPrice - targetBePrice)
+                : (targetBePrice - checkPrice);
+
+              let brokerStopPrice = targetBePrice;
+              if (distFromCurrent < minBrokerStopDist) {
+                const bufferedMin = Number((minBrokerStopDist * 1.05).toFixed(decDigits));
+                brokerStopPrice = trade.direction === "BUY"
+                  ? Number((checkPrice - bufferedMin).toFixed(decDigits))
+                  : Number((checkPrice + bufferedMin).toFixed(decDigits));
+                console.warn(`[EXNESS NEWS BE FREEZE BUFFER] Adjusted news BE stop for ${trade.pair} to safe buffer level: ${brokerStopPrice}`);
+              }
+
+              if (trade.dealReference || isTradeOnExness) {
+                const exnPos = exnOpenPositions.find((p: any) => 
+                  p.positionId === trade.dealReference ||
+                  (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
+                );
+                const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
+                if (targetPosId) {
+                  try {
+                    console.log(`[NEWS AUTO-PROTECT] 🛡️ Updating SL to Breakeven (${brokerStopPrice}) on Exness position #${targetPosId} for ${trade.pair}...`);
+                    await exnessAdapter.updatePositionStop({
+                      positionId: targetPosId,
+                      sltpOrderId: exnPos?.sltpOrderId,
+                      stopLossPrice: brokerStopPrice,
+                      takeProfitPrice: trade.tp1,
+                      instrument: trade.pair
+                    });
+                  } catch (newsErr: any) {
+                    console.error(`[NEWS AUTO-PROTECT ERROR] Failed to move Exness SL to BE for ${trade.pair}:`, newsErr.message);
+                  }
+                }
+              }
+
               try {
                 tradeEventLogger.logStopAmendment({
                   tradeIdOrRef: trade.dealReference || trade.id,
                   oldSl,
-                  newSl: trade.entryPrice,
+                  newSl: brokerStopPrice,
                   oldTp: trade.tp1,
                   newTp: trade.tp1,
                   reason: `News auto-protect ahead of ${openNewsCheck.currency} ${openNewsCheck.event}`,
                   amendedByRule: "BOT_RULE:NEWS_AUTO_PROTECT_BE",
-                  brokerAck: Boolean(trade.dealReference || trade.isLiveOnBroker),
+                  brokerAck: Boolean(trade.dealReference || trade.isLiveOnBroker || isTradeOnExness),
                 });
               } catch {}
               console.log(`[NEWS AUTO-PROTECT] Moved SL to Breakeven for ${trade.pair} ahead of ${openNewsCheck.currency} ${openNewsCheck.event} in ${openNewsCheck.minutesAway}m.`);
             } else if (currentR < 0.3) {
-              if (trade.dealReference || trade.isLiveOnBroker) {
+              if (trade.dealReference || trade.isLiveOnBroker || isTradeOnExness) {
                 try {
-                  const openBrokerPositions = await getCapitalOpenPositions();
-                  const brokerPos = openBrokerPositions.find((p: any) => {
-                    const pEpic = p.position?.epic || p.market?.epic || p.market?.instrumentName;
-                    return doesBrokerPositionMatchTrade(trade.pair, pEpic);
-                  });
-                  if (brokerPos && brokerPos.position?.dealId) {
-                    console.log(`[NEWS AUTO-PROTECT] Closing Capital.com deal ${brokerPos.position.dealId} for ${trade.pair} ahead of high-impact news...`);
-                    await closeCapitalPosition(brokerPos.position.dealId);
+                  // ── TARGET 3B: EXNESS PRIMARY BROKER PRE-NEWS FLATTENER ──
+                  const exnPos = exnOpenPositions.find((p: any) => 
+                    p.positionId === trade.dealReference ||
+                    (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
+                  );
+                  const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
+                  if (targetPosId) {
+                    console.log(`[NEWS AUTO-PROTECT] Closing Exness position #${targetPosId} for ${trade.pair} ahead of high-impact news...`);
+                    const closed = await exnessAdapter.closePosition(targetPosId);
+                    console.log(`[NEWS AUTO-PROTECT] Exness position #${targetPosId} close status: ${closed ? "CONFIRMED CLOSED" : "FAILED / REJECTED"}`);
+                  }
+
+                  // Legacy Capital.com flattener (preserved only if Capital sync is enabled)
+                  if (!activeTradingConfig.disableCapitalSync) {
+                    const openBrokerPositions = await getCapitalOpenPositions();
+                    const brokerPos = openBrokerPositions.find((p: any) => {
+                      const pEpic = p.position?.epic || p.market?.epic || p.market?.instrumentName;
+                      return doesBrokerPositionMatchTrade(trade.pair, pEpic);
+                    });
+                    if (brokerPos && brokerPos.position?.dealId) {
+                      console.log(`[NEWS AUTO-PROTECT] Closing Capital.com deal ${brokerPos.position.dealId} for ${trade.pair} ahead of high-impact news...`);
+                      await closeCapitalPosition(brokerPos.position.dealId);
+                    }
                   }
                 } catch (err) {
                   console.error(`[NEWS AUTO-PROTECT] Error closing broker position for ${trade.pair}:`, err);
