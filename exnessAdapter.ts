@@ -1509,22 +1509,58 @@ export class ExnessBrokerAdapter {
       ? data.deals
       : [];
 
-    return rawDeals.map((d: any) => ({
-      dealId: String(d.deal?.deal_id || d.deal_id || d.id || ""),
-      positionId: String(d.deal?.position_id || d.position_id || ""),
-      instrument: d.deal?.instrument || d.instrument || "",
-      direction: ((d.deal?.direction || d.direction || d.deal?.side || d.side || "buy") as string).toLowerCase() as "buy" | "sell",
-      volume: parseFloat(String(d.deal?.volume || d.volume || "0")),
-      price: parseFloat(String(d.deal?.price || d.price || "0")),
-      profit: parseFloat(String(d.deal?.profit || d.profit || "0")),
-      commission: parseFloat(String(d.deal?.commission || d.commission || "0")),
-      swap: parseFloat(String(d.deal?.swap || d.swap || "0")),
-      eventTime: d.event_time || d.deal?.create_time || d.created_at || new Date().toISOString(),
-      comment: d.deal?.comment || d.comment || "",
-      reason: d.deal?.reason || d.reason || "",
-      type: d.deal?.deal_type || d.deal?.type || d.deal_type || d.type || (parseFloat(String(d.deal?.profit || d.profit || "0")) !== 0 ? "close" : "open"),
-      isSimulated: false,
-    }));
+    return rawDeals.map((d: any) => {
+      const dealObj = d.deal || d;
+      let profitVal = 0;
+      if (typeof dealObj.profit === "object" && dealObj.profit !== null) {
+        profitVal = parseFloat(String(dealObj.profit.amount ?? "0"));
+      } else if (typeof dealObj.profit === "number") {
+        profitVal = dealObj.profit;
+      } else if (typeof dealObj.profit === "string") {
+        profitVal = parseFloat(dealObj.profit);
+      }
+      if (isNaN(profitVal)) profitVal = 0;
+
+      let commVal = 0;
+      if (typeof dealObj.commission === "object" && dealObj.commission !== null) {
+        commVal = parseFloat(String(dealObj.commission.amount ?? "0"));
+      } else if (typeof dealObj.commission === "number") {
+        commVal = dealObj.commission;
+      } else if (typeof dealObj.commission === "string") {
+        commVal = parseFloat(dealObj.commission);
+      }
+      if (isNaN(commVal)) commVal = 0;
+
+      let swapVal = 0;
+      if (typeof dealObj.swap === "object" && dealObj.swap !== null) {
+        swapVal = parseFloat(String(dealObj.swap.amount ?? "0"));
+      } else if (typeof dealObj.swap === "number") {
+        swapVal = dealObj.swap;
+      } else if (typeof dealObj.swap === "string") {
+        swapVal = parseFloat(dealObj.swap);
+      }
+      if (isNaN(swapVal)) swapVal = 0;
+
+      const rawType = String(dealObj.type || dealObj.deal_type || "").toLowerCase();
+      const type = rawType || (profitVal !== 0 ? "close" : "open");
+
+      return {
+        dealId: String(dealObj.deal_id || dealObj.id || ""),
+        positionId: String(dealObj.position_id || ""),
+        instrument: String(dealObj.instrument || ""),
+        direction: ((dealObj.direction || dealObj.side || "buy") as string).toLowerCase() as "buy" | "sell",
+        volume: parseFloat(String(dealObj.volume || "0")),
+        price: parseFloat(String(dealObj.price || "0")),
+        profit: profitVal,
+        commission: commVal,
+        swap: swapVal,
+        eventTime: d.event_time || dealObj.create_time || dealObj.created_at || new Date().toISOString(),
+        comment: String(dealObj.comment || ""),
+        reason: String(dealObj.reason || ""),
+        type,
+        isSimulated: false,
+      };
+    });
   }
 
   public async getRawDealsPayload(limit: number = 20): Promise<any> {

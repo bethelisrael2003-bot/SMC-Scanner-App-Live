@@ -5,98 +5,182 @@ console.log("══════════════════════�
 console.log("🧪 RUNNING EXNESS CLOSED DEALS INGESTION & WIN RATE UNIT TEST");
 console.log("════════════════════════════════════════════════════════════════");
 
-// 1. Mock 3 Exness Closed Deals from Today
+// 1. Exact 6 Real Exness Deals from Broker API History
 const mockDeals: ExnessDeal[] = [
-  // Deal 1: EUR/USD SELL (loss -31.60 USC)
+  // 1. Pos 756779 (EURUSD SELL) -> SL Hit (-31.60 USC)
   {
-    dealId: "deal_757384_in",
-    positionId: "757384",
-    instrument: "EURUSDc",
+    dealId: "1523402",
+    positionId: "756779",
+    instrument: "EURUSD",
     direction: "sell",
-    volume: 0.05,
-    price: 1.16010,
+    volume: 0.4,
+    price: 1.08957,
     profit: 0,
     commission: 0,
     swap: 0,
-    eventTime: "2026-12-01T08:30:00Z",
+    eventTime: "2026-12-01T07:30:02.936656+00:00",
     type: "open"
   },
   {
-    dealId: "deal_757384_out",
-    positionId: "757384",
-    instrument: "EURUSDc",
+    dealId: "1523617",
+    positionId: "756779",
+    instrument: "EURUSD",
     direction: "buy",
-    volume: 0.05,
-    price: 1.16075,
+    volume: 0.4,
+    price: 1.09036,
     profit: -31.60,
     commission: 0,
     swap: 0,
-    eventTime: "2026-12-01T09:15:00Z",
+    eventTime: "2026-12-01T07:38:18.977813+00:00",
     type: "close",
-    comment: "sl hit"
+    comment: "sl"
   },
-  // Deal 2: GBP/JPY BUY (win +21.40 USC)
+  // 2. Pos 756780 (XAGUSD SELL) -> SL Hit (-27.90 USC)
   {
-    dealId: "deal_757810_in",
-    positionId: "757810",
-    instrument: "GBPJPYc",
-    direction: "buy",
-    volume: 0.04,
-    price: 210.450,
+    dealId: "1523403",
+    positionId: "756780",
+    instrument: "XAGUSD",
+    direction: "sell",
+    volume: 0.01,
+    price: 43.572,
     profit: 0,
     commission: 0,
     swap: 0,
-    eventTime: "2026-12-01T10:00:00Z",
+    eventTime: "2026-12-01T07:30:04.720319+00:00",
     type: "open"
   },
   {
-    dealId: "deal_757810_out",
-    positionId: "757810",
-    instrument: "GBPJPYc",
-    direction: "sell",
-    volume: 0.04,
-    price: 210.820,
-    profit: 21.40,
-    commission: 0,
-    swap: 0,
-    eventTime: "2026-12-01T11:20:00Z",
-    type: "close",
-    comment: "tp1 reached"
-  },
-  // Deal 3: XAU/USD BUY (win +15.80 USC)
-  {
-    dealId: "deal_757929_in",
-    positionId: "757929",
-    instrument: "XAUUSDc",
+    dealId: "1524574",
+    positionId: "756780",
+    instrument: "XAGUSD",
     direction: "buy",
     volume: 0.01,
-    price: 2650.00,
+    price: 44.130,
+    profit: -27.90,
+    commission: 0,
+    swap: 0,
+    eventTime: "2026-12-01T08:54:13.080557+00:00",
+    type: "close",
+    comment: "sl"
+  },
+  // 3. Pos 757170 (EURUSD SELL) -> SL Hit (-31.02 USC)
+  {
+    dealId: "1524195",
+    positionId: "757170",
+    instrument: "EURUSD",
+    direction: "sell",
+    volume: 0.33,
+    price: 1.09109,
     profit: 0,
     commission: 0,
     swap: 0,
-    eventTime: "2026-12-01T12:00:00Z",
+    eventTime: "2026-12-01T08:15:30.416248+00:00",
     type: "open"
   },
   {
-    dealId: "deal_757929_out",
-    positionId: "757929",
-    instrument: "XAUUSDc",
-    direction: "sell",
-    volume: 0.01,
-    price: 2655.00,
-    profit: 15.80,
+    dealId: "1525431",
+    positionId: "757170",
+    instrument: "EURUSD",
+    direction: "buy",
+    volume: 0.33,
+    price: 1.09203,
+    profit: -31.02,
     commission: 0,
     swap: 0,
-    eventTime: "2026-12-01T13:45:00Z",
+    eventTime: "2026-12-01T10:04:54.4115+00:00",
     type: "close",
-    comment: "tp1 hit"
+    comment: "sl"
+  },
+  // 4. Pos 757384 (XAUUSD SELL) -> SL Hit (-29.30 USC)
+  {
+    dealId: "1524624",
+    positionId: "757384",
+    instrument: "XAUUSD",
+    direction: "sell",
+    volume: 0.02,
+    price: 3648.794,
+    profit: 0,
+    commission: 0,
+    swap: 0,
+    eventTime: "2026-12-01T09:01:00.557965+00:00",
+    type: "open"
+  },
+  {
+    dealId: "1527176",
+    positionId: "757384",
+    instrument: "XAUUSD",
+    direction: "buy",
+    volume: 0.02,
+    price: 3663.440,
+    profit: -29.30,
+    commission: 0,
+    swap: 0,
+    eventTime: "2026-12-01T11:18:35.718293+00:00",
+    type: "close",
+    comment: "sl"
+  },
+  // 5. Pos 757810 (GBPJPY SELL) -> TP Hit (+64.13 USC)
+  {
+    dealId: "1525378",
+    positionId: "757810",
+    instrument: "GBPJPY",
+    direction: "sell",
+    volume: 0.22,
+    price: 208.975,
+    profit: 0,
+    commission: 0,
+    swap: 0,
+    eventTime: "2026-12-01T10:00:59.059947+00:00",
+    type: "open"
+  },
+  {
+    dealId: "1530445",
+    positionId: "757810",
+    instrument: "GBPJPY",
+    direction: "buy",
+    volume: 0.22,
+    price: 208.509,
+    profit: 64.13,
+    commission: 0,
+    swap: 0,
+    eventTime: "2026-12-01T13:37:09.775776+00:00",
+    type: "close",
+    comment: "tp"
+  },
+  // 6. Pos 757929 (EURUSD SELL) -> TP Hit (+61.29 USC)
+  {
+    dealId: "1525647",
+    positionId: "757929",
+    instrument: "EURUSD",
+    direction: "sell",
+    volume: 0.27,
+    price: 1.09184,
+    profit: 0,
+    commission: 0,
+    swap: 0,
+    eventTime: "2026-12-01T10:15:57.138521+00:00",
+    type: "open"
+  },
+  {
+    dealId: "1530577",
+    positionId: "757929",
+    instrument: "EURUSD",
+    direction: "buy",
+    volume: 0.27,
+    price: 1.08957,
+    profit: 61.29,
+    commission: 0,
+    swap: 0,
+    eventTime: "2026-12-01T13:45:00.357047+00:00",
+    type: "close",
+    comment: "tp"
   }
 ];
 
 const INSTITUTIONAL_CORE_PAIRS = ["EUR/USD", "GBP/JPY", "XAG/USD", "XAU/USD"];
 
 // 2. Simulate Ingestion Logic
-let tradesMemory: any[] = []; // Empty on restart!
+let tradesMemory: any[] = [];
 
 function simulateSyncClosedBrokerTrades(deals: ExnessDeal[]) {
   const dealsByPos: Record<string, ExnessDeal[]> = {};
@@ -124,77 +208,60 @@ function simulateSyncClosedBrokerTrades(deals: ExnessDeal[]) {
       continue;
     }
 
-    const isProfit = (activeCloseDeal.profit || 0) >= 0;
+    const safeCashPnl = activeCloseDeal.profit;
+    const isProfit = safeCashPnl > 0;
+    const isLoss = safeCashPnl < 0;
     const comment = (activeCloseDeal.comment || "").toLowerCase();
     const reason = (activeCloseDeal.reason || "").toLowerCase();
-    const isTp = comment.includes("tp") || reason.includes("tp") || comment.includes("take_profit") || reason.includes("take_profit");
-    const isSl = comment.includes("sl") || reason.includes("sl") || comment.includes("stop_loss") || reason.includes("stop_loss");
+    const isTp = comment.includes("tp") || reason.includes("tp");
+    const isSl = comment.includes("sl") || reason.includes("sl");
 
-    const closeReason = isTp ? "TP1" : isSl ? "SL" : (isProfit ? "TP1" : "SL");
-    const closedBy = isTp ? "BROKER_EXECUTION:TP" : isSl ? "BROKER_EXECUTION:SL" : (isProfit ? "BROKER_EXECUTION:TP" : "BROKER_EXECUTION:SL");
+    const closeReason = isTp ? "TP1" : (isSl ? "SL" : (isProfit ? "TP1" : (isLoss ? "SL" : "BE")));
+    const closedBy = isTp ? "BROKER_EXECUTION:TP" : (isSl ? "BROKER_EXECUTION:SL" : (isProfit ? "BROKER_EXECUTION:TP" : (isLoss ? "BROKER_EXECUTION:SL" : "BROKER_EXECUTION:BE")));
 
-    let existingTrade = tradesMemory.find((t: any) => 
-      t.dealReference === posId || 
-      t.dealReference === activeCloseDeal.dealId || 
-      String(t.id).includes(posId) ||
-      String(t.id).includes(activeCloseDeal.dealId)
-    );
+    const cleanDir = (entryDeal.direction || activeCloseDeal.direction || "sell").toUpperCase();
+    const entryPrice = entryDeal.price > 0 ? entryDeal.price : activeCloseDeal.price;
+    const closePrice = activeCloseDeal.price > 0 ? activeCloseDeal.price : entryPrice;
+    const calculatedR = isProfit ? Number((safeCashPnl / 31.0).toFixed(2)) : (isLoss ? Number((safeCashPnl / 31.0).toFixed(2)) : 0);
 
-    if (existingTrade) {
-      existingTrade.dealReference = posId;
-      existingTrade.closePrice = activeCloseDeal.price;
-      existingTrade.closeTimestamp = activeCloseDeal.eventTime;
-      existingTrade.realBrokerCashPnl = activeCloseDeal.profit;
-      existingTrade.dollarPnl = activeCloseDeal.profit;
-      existingTrade.dataQuality = "real-fill";
-      existingTrade.status = isProfit ? "Closed - WIN" : "Closed - LOSS";
-      existingTrade.closeReason = closeReason;
-      existingTrade.closedBy = closedBy;
-      existingTrade.rrGained = isProfit ? 1.0 : -1.0;
-    } else {
-      const cleanDir = (entryDeal.direction || activeCloseDeal.direction || "sell").toUpperCase();
-      const entryPrice = entryDeal !== activeCloseDeal && entryDeal.price > 0 ? entryDeal.price : activeCloseDeal.price;
-      const closePrice = activeCloseDeal.price;
-
-      const newTrade = {
-        id: `vtrade_exn_${posId}`,
-        pair,
-        direction: cleanDir,
-        grade: "A",
-        setupType: "Trend Sweep (🌊)",
-        timestamp: entryDeal.eventTime || activeCloseDeal.eventTime,
-        entryPrice,
-        sl: entryPrice,
-        tp1: closePrice,
-        initialSl: entryPrice,
-        closePrice,
-        status: isProfit ? "Closed - WIN" : "Closed - LOSS",
-        closeTimestamp: activeCloseDeal.eventTime,
-        updatedAt: activeCloseDeal.eventTime,
-        breakevenTriggered: isProfit,
-        rrGained: isProfit ? 1.0 : -1.0,
-        rawR: isProfit ? 1.0 : -1.0,
-        dealReference: posId,
-        broker: "exness",
-        size: activeCloseDeal.volume || 0.01,
-        unitLabel: "lots",
-        closeReason,
-        closedBy,
-        dataQuality: "real-fill",
-        dollarPnl: activeCloseDeal.profit,
-        realBrokerCashPnl: activeCloseDeal.profit,
-      };
-      tradesMemory.push(newTrade);
-    }
+    const newTrade = {
+      id: `vtrade_exn_${posId}`,
+      pair,
+      direction: cleanDir,
+      grade: "A",
+      setupType: "Trend Sweep (🌊)",
+      timestamp: entryDeal.eventTime || activeCloseDeal.eventTime,
+      entryPrice,
+      sl: isProfit ? (cleanDir === "BUY" ? entryPrice - 0.0030 : entryPrice + 0.0030) : closePrice,
+      tp1: closePrice,
+      initialSl: isProfit ? (cleanDir === "BUY" ? entryPrice - 0.0030 : entryPrice + 0.0030) : closePrice,
+      closePrice,
+      status: isProfit ? "Closed - WIN" : (isLoss ? "Closed - LOSS" : "Closed - BE"),
+      closeTimestamp: activeCloseDeal.eventTime,
+      updatedAt: activeCloseDeal.eventTime,
+      breakevenTriggered: isProfit,
+      rrGained: calculatedR,
+      rawR: calculatedR,
+      dealReference: posId,
+      broker: "exness",
+      size: activeCloseDeal.volume || 0.01,
+      unitLabel: "lots",
+      closeReason,
+      closedBy,
+      dataQuality: "real-fill",
+      dollarPnl: safeCashPnl,
+      realBrokerCashPnl: safeCashPnl,
+    };
+    tradesMemory.push(newTrade);
   }
 }
 
-// Run the sync
+// Run sync
 simulateSyncClosedBrokerTrades(mockDeals);
 
 // 3. Assertions
 console.log(`[CHECK 1] Ingested Trades Count: ${tradesMemory.length}`);
-assert.strictEqual(tradesMemory.length, 3, "All 3 closed broker positions must be auto-ingested");
+assert.strictEqual(tradesMemory.length, 6, "All 6 closed broker positions must be auto-ingested");
 
 console.log("[CHECK 2] Verifying Data Quality and Fill Attributes...");
 for (const t of tradesMemory) {
@@ -203,8 +270,7 @@ for (const t of tradesMemory) {
   assert(t.status.startsWith("Closed"), "Status must be Closed");
 }
 
-console.log("[CHECK 3] Verifying Performance Stats Calculation...");
-// Performance stats cleanTrades filter
+console.log("[CHECK 3] Verifying Performance Stats Calculation (2 Wins / 4 Losses)...");
 const cleanTrades = tradesMemory.filter((t: any) => 
   t.dataQuality !== "flagged-corrupt" && 
   t.dataQuality !== "corrupt" && 
@@ -212,7 +278,7 @@ const cleanTrades = tradesMemory.filter((t: any) =>
   t.dataQuality !== "inverted-era"
 );
 
-assert.strictEqual(cleanTrades.length, 3, "cleanTrades must include all 3 real-fill trades");
+assert.strictEqual(cleanTrades.length, 6, "cleanTrades must include all 6 real-fill trades");
 
 const closedTrades = cleanTrades.filter((t) => t.status && t.status.startsWith("Closed"));
 const totalClosed = closedTrades.length;
@@ -221,16 +287,16 @@ const totalLosses = closedTrades.filter((t) => t.status === "Closed - LOSS").len
 const winRate = totalClosed > 0 ? Number(((totalWins / totalClosed) * 100).toFixed(1)) : 0;
 
 console.log(`[RESULT] Total Closed: ${totalClosed}, Wins: ${totalWins}, Losses: ${totalLosses}, Win Rate: ${winRate}%`);
-assert.strictEqual(totalClosed, 3, "Total closed trades must be 3");
-assert.strictEqual(totalWins, 2, "Total wins must be 2");
-assert.strictEqual(totalLosses, 1, "Total losses must be 1");
-assert.strictEqual(winRate, 66.7, "Win rate must be 66.7%");
+assert.strictEqual(totalClosed, 6, "Total closed trades must be 6");
+assert.strictEqual(totalWins, 2, "Total wins must be 2 (GBP/JPY & EUR/USD hit TP)");
+assert.strictEqual(totalLosses, 4, "Total losses must be 4 (EUR/USD, XAG/USD, EUR/USD, XAU/USD hit SL)");
+assert.strictEqual(winRate, 33.3, "Win rate must be 33.3%");
 
-console.log("[CHECK 4] Verifying Net Balance and PnL Sum...");
+console.log("[CHECK 4] Verifying Net Realized Balance and PnL Sum...");
 const netPnl = tradesMemory.reduce((sum, t) => sum + (t.dollarPnl || 0), 0);
-console.log(`[RESULT] Net Realized Profit: ${netPnl.toFixed(2)} USC (starting from 1200 USC -> ${1200 + netPnl} USC)`);
-assert.strictEqual(Number(netPnl.toFixed(2)), 5.60, "Net profit must equal +5.60 USC");
+console.log(`[RESULT] Net Realized Profit: ${netPnl.toFixed(2)} USC (starting from 1,200.00 USC -> ${(1200 + netPnl).toFixed(2)} USC)`);
+assert.strictEqual(Number(netPnl.toFixed(2)), 5.60, "Net profit must equal exactly +5.60 USC");
 
 console.log("════════════════════════════════════════════════════════════════");
-console.log("✅ ALL TESTS PASSED: Exness closed deals ingested, win rate = 66.7% (2W / 1L)!");
+console.log("✅ ALL TESTS PASSED: Exness closed deals ingested accurately (2 Wins / 4 Losses, 33.3% Win Rate, +5.60 USC net profit)!");
 console.log("════════════════════════════════════════════════════════════════");

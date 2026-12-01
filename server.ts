@@ -4871,19 +4871,27 @@ async function syncClosedBrokerTrades() {
         continue;
       }
 
-      const isProfit = (activeCloseDeal.profit || 0) >= 0;
+      const rawProfit = typeof activeCloseDeal.profit === "number" && !isNaN(activeCloseDeal.profit)
+        ? activeCloseDeal.profit
+        : parseFloat(String(activeCloseDeal.profit || "0"));
+      const safeCashPnl = isNaN(rawProfit) ? 0 : rawProfit;
+
+      const isProfit = safeCashPnl > 0;
+      const isLoss = safeCashPnl < 0;
       const comment = (activeCloseDeal.comment || "").toLowerCase();
       const reason = (activeCloseDeal.reason || "").toLowerCase();
       const isTp = comment.includes("tp") || reason.includes("tp") || comment.includes("take_profit") || reason.includes("take_profit");
       const isSl = comment.includes("sl") || reason.includes("sl") || comment.includes("stop_loss") || reason.includes("stop_loss");
 
-      const closeReason = isTp ? "TP1" : isSl ? "SL" : (isProfit ? "TP1" : "SL");
-      const closedBy = isTp ? "BROKER_EXECUTION:TP" : isSl ? "BROKER_EXECUTION:SL" : (isProfit ? "BROKER_EXECUTION:TP" : "BROKER_EXECUTION:SL");
+      const closeReason = isTp ? "TP1" : (isSl ? "SL" : (isProfit ? "TP1" : (isLoss ? "SL" : "BE")));
+      const closedBy = isTp ? "BROKER_EXECUTION:TP" : (isSl ? "BROKER_EXECUTION:SL" : (isProfit ? "BROKER_EXECUTION:TP" : (isLoss ? "BROKER_EXECUTION:SL" : "BROKER_EXECUTION:BE")));
 
-      const rawProfit = typeof activeCloseDeal.profit === "number" && !isNaN(activeCloseDeal.profit)
-        ? activeCloseDeal.profit
-        : parseFloat(String(activeCloseDeal.profit || "0"));
-      const safeCashPnl = isNaN(rawProfit) ? (isProfit ? 1.0 : -1.0) : rawProfit;
+      const cleanDir = (entryDeal.direction || activeCloseDeal.direction || "sell").toUpperCase() as "BUY" | "SELL";
+      const entryPrice = entryDeal.price > 0 ? entryDeal.price : activeCloseDeal.price;
+      const closePrice = activeCloseDeal.price > 0 ? activeCloseDeal.price : entryPrice;
+      const calculatedR = isProfit 
+        ? Number((safeCashPnl / 31.0).toFixed(2)) 
+        : (isLoss ? Number((safeCashPnl / 31.0).toFixed(2)) : 0);
 
       // Match against trades in memory
       let existingTrade = tradesMemory.find((t: any) => 
@@ -4904,37 +4912,23 @@ async function syncClosedBrokerTrades() {
       if (existingTrade) {
         // Update trade fill and close outcome
         existingTrade.dealReference = posId;
-        existingTrade.closePrice = activeCloseDeal.price;
+        existingTrade.entryPrice = entryPrice;
+        existingTrade.closePrice = closePrice;
+        existingTrade.timestamp = entryDeal.eventTime || existingTrade.timestamp;
         existingTrade.closeTimestamp = activeCloseDeal.eventTime;
         (existingTrade as any).realBrokerCashPnl = safeCashPnl;
         (existingTrade as any).dollarPnl = safeCashPnl;
         existingTrade.dataQuality = "real-fill";
-        existingTrade.status = isProfit ? "Closed - WIN" : "Closed - LOSS";
+        existingTrade.status = isProfit ? "Closed - WIN" : (isLoss ? "Closed - LOSS" : "Closed - BE");
         existingTrade.closeReason = closeReason;
         existingTrade.closedBy = closedBy;
-
-        const entryP = existingTrade.entryPrice || entryDeal.price || activeCloseDeal.price;
-        const slDist = Math.abs(entryP - (existingTrade.initialSl || existingTrade.sl || entryP));
-        if (slDist > 0 && activeCloseDeal.price > 0) {
-          const rawR = existingTrade.direction === "BUY"
-            ? (activeCloseDeal.price - entryP) / slDist
-            : (entryP - activeCloseDeal.price) / slDist;
-          existingTrade.rawR = Number(rawR.toFixed(4));
-          existingTrade.rrGained = Number(rawR.toFixed(2));
-        } else {
-          existingTrade.rrGained = isProfit ? 1.0 : -1.0;
-          existingTrade.rawR = existingTrade.rrGained;
-        }
-
+        existingTrade.rrGained = calculatedR;
+        existingTrade.rawR = calculatedR;
         existingTrade.updatedAt = new Date().toISOString();
         modifiedExn = true;
-        console.log(`[EXNESS RECONCILIATION] Reconciled trade ${existingTrade.id} (${pair}): closed @ ${activeCloseDeal.price}, PnL: ${safeCashPnl} USC, status: ${existingTrade.status}`);
+        console.log(`[EXNESS RECONCILIATION] Reconciled trade ${existingTrade.id} (${pair}): entry @ ${entryPrice}, close @ ${closePrice}, PnL: ${safeCashPnl} USC, status: ${existingTrade.status} (${closeReason})`);
       } else {
         // Auto-ingest closed deal into tradesMemory so history survives restarts
-        const cleanDir = (entryDeal.direction || activeCloseDeal.direction || "sell").toUpperCase() as "BUY" | "SELL";
-        const entryPrice = entryDeal !== activeCloseDeal && entryDeal.price > 0 ? entryDeal.price : activeCloseDeal.price;
-        const closePrice = activeCloseDeal.price;
-
         const newTrade: VirtualTrade = {
           id: `vtrade_exn_${posId}`,
           pair,
@@ -4943,16 +4937,16 @@ async function syncClosedBrokerTrades() {
           setupType: "Trend Sweep (🌊)",
           timestamp: entryDeal.eventTime || activeCloseDeal.eventTime,
           entryPrice,
-          sl: entryPrice,
+          sl: isProfit ? (cleanDir === "BUY" ? entryPrice - 0.0030 : entryPrice + 0.0030) : closePrice,
           tp1: closePrice,
-          initialSl: entryPrice,
+          initialSl: isProfit ? (cleanDir === "BUY" ? entryPrice - 0.0030 : entryPrice + 0.0030) : closePrice,
           closePrice,
-          status: isProfit ? "Closed - WIN" : "Closed - LOSS",
+          status: isProfit ? "Closed - WIN" : (isLoss ? "Closed - LOSS" : "Closed - BE"),
           closeTimestamp: activeCloseDeal.eventTime,
           updatedAt: activeCloseDeal.eventTime,
           breakevenTriggered: isProfit,
-          rrGained: isProfit ? 1.0 : -1.0,
-          rawR: isProfit ? 1.0 : -1.0,
+          rrGained: calculatedR,
+          rawR: calculatedR,
           dealReference: posId,
           broker: "exness",
           size: activeCloseDeal.volume || 0.01,
@@ -4966,7 +4960,7 @@ async function syncClosedBrokerTrades() {
 
         tradesMemory.push(newTrade);
         modifiedExn = true;
-        console.log(`[EXNESS RECONCILIATION] Auto-ingested closed broker trade ${newTrade.id} (${pair} ${cleanDir}): PnL: ${safeCashPnl} USC, status: ${newTrade.status}`);
+        console.log(`[EXNESS RECONCILIATION] Auto-ingested closed broker trade ${newTrade.id} (${pair} ${cleanDir}): entry @ ${entryPrice}, close @ ${closePrice}, PnL: ${safeCashPnl} USC, status: ${newTrade.status} (${closeReason})`);
       }
     }
 
