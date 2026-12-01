@@ -101,6 +101,7 @@ export interface ExnessDeal {
   eventTime: string;
   comment?: string;
   reason?: string;
+  type?: string;
   isSimulated?: boolean;
 }
 
@@ -1480,9 +1481,6 @@ export class ExnessBrokerAdapter {
     if (typeof optionsOrLimit === "object" && optionsOrLimit.to) {
       queryParts.push(`to=${encodeURIComponent(optionsOrLimit.to)}`);
     }
-    if (typeof optionsOrLimit === "object" && optionsOrLimit.dealType) {
-      queryParts.push(`deal_type=${encodeURIComponent(optionsOrLimit.dealType)}`);
-    }
 
     const pathWithQuery = `/v1/history/accounts/${this.config.accountId}/deals?${queryParts.join("&")}`;
 
@@ -1524,6 +1522,7 @@ export class ExnessBrokerAdapter {
       eventTime: d.event_time || d.deal?.create_time || d.created_at || new Date().toISOString(),
       comment: d.deal?.comment || d.comment || "",
       reason: d.deal?.reason || d.reason || "",
+      type: d.deal?.deal_type || d.deal?.type || d.deal_type || d.type || (parseFloat(String(d.deal?.profit || d.profit || "0")) !== 0 ? "close" : "open"),
       isSimulated: false,
     }));
   }

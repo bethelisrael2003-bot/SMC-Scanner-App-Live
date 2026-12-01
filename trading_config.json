@@ -12,8 +12,8 @@
   "maxConcurrentTrades": 3,
   "maxPreciousMetalsConcurrent": 1,
   "disableCapitalSync": true,
-  "purgeHistoricalDemoLogs": true,
-  "resetTradeStatsToZero": true,
+  "purgeHistoricalDemoLogs": false,
+  "resetTradeStatsToZero": false,
   "liveTradingStartTimestamp": "2026-12-01T00:00:00Z",
   "autoTradingEnabled": true,
   "comment": "Exness Real Standard Cent Account Configuration ($12.00 USD / 1,200 USC). Flat 3% risk parity (36 cents / $0.36 USD per trade) across EUR/USD, GBP/JPY, Gold, and Silver. Max 3 concurrent positions portfolio-wide with Metals Correlation Guard (max 1 of XAUUSD/XAGUSD)."
