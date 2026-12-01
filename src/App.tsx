@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { ApexQuantApp } from "./components/v2/ApexQuantApp";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PushNotifications } from "@capacitor/push-notifications";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "https://smc-scanner-backend.onrender.com";
@@ -63,5 +64,9 @@ export default function App() {
     }
   }, []);
 
-  return <ApexQuantApp onSwitchToClassic={() => {}} />;
+  return (
+    <ErrorBoundary>
+      <ApexQuantApp onSwitchToClassic={() => {}} />
+    </ErrorBoundary>
+  );
 }

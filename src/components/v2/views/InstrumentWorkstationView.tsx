@@ -69,7 +69,7 @@ export const InstrumentWorkstationView: React.FC<InstrumentWorkstationProps> = (
 
   // Pair-specific spread armor status from /api/spread-armor
   const armorItem = useMemo(() => {
-    return (spreadArmorData?.pairs || []).find((p: any) => p.pair === pair);
+    return (spreadArmorData?.pairs || []).find((p: any) => p && p.pair === pair);
   }, [spreadArmorData, pair]);
 
   // Live prices from backend

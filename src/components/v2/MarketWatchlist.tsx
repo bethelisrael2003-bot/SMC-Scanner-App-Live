@@ -43,8 +43,8 @@ export const MarketWatchlist: React.FC<MarketWatchlistProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         {profiles.map((profile, idx) => {
           const isSelected = selectedIndex === idx;
-          const pairData = (confluenceData?.pairs || []).find((p: any) => p.pair === profile.pair);
-          const armorItem = (spreadArmorData?.pairs || []).find((p: any) => p.pair === profile.pair);
+          const pairData = (confluenceData?.pairs || []).find((p: any) => p && p.pair === profile.pair);
+          const armorItem = (spreadArmorData?.pairs || []).find((p: any) => p && p.pair === profile.pair);
 
           const live = pairData?.livePrice;
           const isBull = pairData?.checks?.[0]?.includes("BULLISH");

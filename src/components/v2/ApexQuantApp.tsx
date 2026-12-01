@@ -433,8 +433,8 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
   }, [performanceStats?.trades]);
 
   // Current active pair confluence record
-  const currentConf = confluenceData?.pairs?.find((p: any) => p.pair === activeProfile.pair) || null;
-  const currentArmor = spreadArmorData?.pairs?.find((p: any) => p.pair === activeProfile.pair) || null;
+  const currentConf = (confluenceData?.pairs || []).find((p: any) => p && p.pair === activeProfile.pair) || null;
+  const currentArmor = (spreadArmorData?.pairs || []).find((p: any) => p && p.pair === activeProfile.pair) || null;
 
   // Sizer calculations for $25 flat risk parity
   const sizerCalculations = useMemo(() => {
@@ -778,9 +778,9 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
               const currentView = viewStack[viewStack.length - 1];
               if (currentView.type === "instrument_workstation") {
                 const wsProfile =
-                  DEDICATED_PROFILES.find((p) => p.pair === currentView.pair) || activeProfile;
+                  DEDICATED_PROFILES.find((p) => p && p.pair === currentView.pair) || activeProfile;
                 const wsConf =
-                  confluenceData?.pairs?.find((p: any) => p.pair === currentView.pair) || null;
+                  (confluenceData?.pairs || []).find((p: any) => p && p.pair === currentView.pair) || null;
 
                 return (
                   <InstrumentWorkstationView
@@ -865,9 +865,9 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
 
               if (currentView.type === "signal_intelligence") {
                 const wsProfile =
-                  DEDICATED_PROFILES.find((p) => p.pair === currentView.pair) || activeProfile;
+                  DEDICATED_PROFILES.find((p) => p && p.pair === currentView.pair) || activeProfile;
                 const wsConf =
-                  confluenceData?.pairs?.find((p: any) => p.pair === currentView.pair) || null;
+                  (confluenceData?.pairs || []).find((p: any) => p && p.pair === currentView.pair) || null;
 
                 return (
                   <SignalIntelligenceView
@@ -904,7 +904,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
               }
 
               if (currentView.type === "advanced_chart") {
-                const confRecord = (confluenceData?.pairs || []).find((p: any) => p.pair === currentView.pair) || null;
+                const confRecord = (confluenceData?.pairs || []).find((p: any) => p && p.pair === currentView.pair) || null;
                 return (
                   <AdvancedChartRoomView
                     pair={currentView.pair}

@@ -8409,7 +8409,38 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
     getCandles(pair, "1day", 50),
   ]);
 
-  if (!m15 || !h1 || m15.length < 35 || h1.length < 25) return null;
+  if (!m15 || !h1 || m15.length < 35 || h1.length < 25) {
+    return {
+      pair,
+      gradeAEngine: "Trend Sweep (🌊)",
+      gradeBEngine: "Asian Breakout (🚀)",
+      gradeCEngine: "Asian Fade (🎯)",
+      confluenceGrade: "WAIT",
+      confidencePct: 30,
+      score: 30,
+      riskPct: 0,
+      direction: null,
+      entryPrice: null,
+      sl: null,
+      tp1: null,
+      tp2: null,
+      slPips: null,
+      lotSize: 0,
+      cashRisk: 0,
+      potentialGainTp1: 0,
+      potentialGainTp2: 0,
+      livePrice: null,
+      checks: ["[INFO] Loading candlestick history from broker..."],
+      reasoning: "STATUS: Candlestick history buffering. Waiting for market feed.",
+      aiReasoning: {
+        narrative: "Market data stream is synchronizing with broker.",
+        verdict: "WAIT / BUFFERING",
+        context: "Candlestick data feed initial load.",
+        action: "Stand by."
+      },
+      scoreBreakdown: { trend: 0, sweep: 0, session: 0, displacement: 0, risk: 0, bonus: 0, total: 30 }
+    };
+  }
 
   const m15C = m15.map(toCandle).slice(0, -1);
   const h1C = h1.map(toCandle);
@@ -8841,7 +8872,8 @@ app.get("/api/confluence/scan", async (req, res) => {
     const balance = Number(req.query.balance) || 677;
     const pairs = ["EUR/USD", "GBP/JPY", "XAG/USD", "XAU/USD"];
     // Read-only frontend view: triggerExecution = false (viewing app never triggers broker trades)
-    const results = await Promise.all(pairs.map(p => analyzePairConfluence(p, balance, false)));
+    const rawResults = await Promise.all(pairs.map(p => analyzePairConfluence(p, balance, false)));
+    const results = rawResults.filter((r): r is NonNullable<typeof r> => Boolean(r && r.pair));
     res.json({
       version: CONFLUENCE_VERSION,
       scannedAt: new Date().toISOString(),

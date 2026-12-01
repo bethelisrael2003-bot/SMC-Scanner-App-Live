@@ -201,7 +201,7 @@ export const SignalIntelligenceView: React.FC<SignalIntelligenceProps> = ({
   // ── 5. Position & Risk Read-Only Telemetry ─────────────────────────────
   const openPositions = capitalStatus?.openPositions || [];
   const activePosition = useMemo(() => {
-    return openPositions.find((pos: any) => pos.pair === pair) || null;
+    return openPositions.find((pos: any) => pos && pos.pair === pair) || null;
   }, [openPositions, pair]);
 
   const unitLabel = pair.includes("XAU") || pair.includes("XAG") ? "Troy Oz" : "Units";
@@ -213,7 +213,7 @@ export const SignalIntelligenceView: React.FC<SignalIntelligenceProps> = ({
     confluenceRecord?.tp1 != null;
 
   // Spread armor item from /api/spread-armor
-  const armorItem = (spreadArmorData?.pairs || []).find((a: any) => a.pair === pair) || null;
+  const armorItem = (spreadArmorData?.pairs || []).find((a: any) => a && a.pair === pair) || null;
   const isArmorLocked = armorItem?.isLocked ?? false;
 
   // Documented cash risk source: read directly from backend cashRisk if populated

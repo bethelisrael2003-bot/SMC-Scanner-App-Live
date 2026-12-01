@@ -242,8 +242,8 @@ export const AdvancedChartRoomView: React.FC<AdvancedChartRoomProps> = ({
 
   const liveData = confluenceRecord?.livePrice;
   const isBull = confluenceRecord?.checks?.[0]?.includes("BULLISH");
-  const armorItem = (spreadArmorData?.pairs || []).find((p: any) => p.pair === activePair);
-  const activePosition = (capitalStatus?.openPositions || []).find((p: any) => p.pair === activePair);
+  const armorItem = (spreadArmorData?.pairs || []).find((p: any) => p && p.pair === activePair);
+  const activePosition = (capitalStatus?.openPositions || []).find((p: any) => p && p.pair === activePair);
 
   // ── 1. Initialize TradingView Lightweight Chart ───────────────────────────
   useEffect(() => {

@@ -287,7 +287,7 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
 
   // Live price quote for this instrument
   const pairConfluence = useMemo(() => {
-    return (confluenceData?.pairs || []).find((p: any) => p.pair === pair) || null;
+    return (confluenceData?.pairs || []).find((p: any) => p && p.pair === pair) || null;
   }, [confluenceData, pair]);
 
   const livePrice = pairConfluence?.livePrice || null;
@@ -363,7 +363,7 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
 
   // Spread Armor status from /api/spread-armor
   const armorItem = useMemo(() => {
-    return (spreadArmorData?.pairs || []).find((p: any) => p.pair === pair) || null;
+    return (spreadArmorData?.pairs || []).find((p: any) => p && p.pair === pair) || null;
   }, [spreadArmorData, pair]);
 
   const unitLabel = pair.includes("XAU") || pair.includes("XAG") ? "Troy Oz" : "Units";
