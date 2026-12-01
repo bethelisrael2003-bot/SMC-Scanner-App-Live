@@ -296,7 +296,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           <span>
             Balance:{" "}
             <strong className="text-emerald-400">
-              {formatUSD(activePoint?.balance ?? currentBalance)}
+              {Number(activePoint?.balance ?? currentBalance).toFixed(2)} USC (${((activePoint?.balance ?? currentBalance) / 100).toFixed(2)})
             </strong>
           </span>
           {activePoint?.r != null && (

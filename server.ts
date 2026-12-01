@@ -44,6 +44,8 @@ import {
   verifySigningImplementation,
   APEX_TO_EXNESS_MAP,
   EXNESS_TO_APEX_MAP,
+  EXNESS_DEFAULT_SPREADS,
+  EXNESS_INSTRUMENT_SPECS,
 } from "./exnessAdapter";
 import { runRealExnessDemoTest } from "./test_live_exness_demo";
 import { tradeEventLogger } from "./tradeEventLogger";
@@ -1110,9 +1112,6 @@ const marketDataTelemetry = {
 };
 
 async function getLivePrice(pair: string, forceFresh = false) {
-  const epic = EPICS[pair];
-  if (!epic) return null;
-
   const now = Date.now();
   if (!forceFresh && livePriceCache.has(pair)) {
     const entry = livePriceCache.get(pair)!;
@@ -1121,6 +1120,54 @@ async function getLivePrice(pair: string, forceFresh = false) {
       return { ...entry.data };
     }
   }
+
+  // 1. Primary Exness Direct Market Data Feed (Direct Trading API)
+  try {
+    const exnBars = await exnessAdapter.getCandles(pair, "M1", 2).catch(() => []);
+    if (exnBars && exnBars.length > 0) {
+      const latestBar = exnBars[exnBars.length - 1];
+      const cleanInst = APEX_TO_EXNESS_MAP[pair] || pair.replace("/", "");
+      const spreadPips = EXNESS_DEFAULT_SPREADS[cleanInst] ?? (pair.includes("JPY") ? 0.015 : pair.includes("XAU") ? 0.30 : pair.includes("XAG") ? 0.02 : 0.00010);
+      const pipMultiplier = pair.includes("JPY") ? 0.01 : (pair.includes("XAG") || pair.includes("XAU") ? 0.01 : 0.0001);
+      const halfSpread = (spreadPips * pipMultiplier) / 2;
+
+      const mid = latestBar.c;
+      const bid = Number((mid - halfSpread).toFixed(5));
+      const ask = Number((mid + halfSpread).toFixed(5));
+      const rawSpread = ask - bid;
+
+      let pipMult = 10000;
+      if (pair.includes("XAU") || pair.includes("GOLD")) {
+        pipMult = 10;
+      } else if (pair.includes("XAG") || pair.includes("SILVER")) {
+        pipMult = 100;
+      } else if (pair.includes("JPY")) {
+        pipMult = 100;
+      }
+
+      const priceData = {
+        bid,
+        ask,
+        spread: Number(rawSpread.toFixed(5)),
+        spread_pips: Number((rawSpread * pipMult).toFixed(1)),
+        mid,
+        time: latestBar.t || new Date().toISOString(),
+      };
+
+      livePriceCache.set(pair, {
+        data: priceData,
+        fetchedAt: now,
+      });
+
+      marketDataTelemetry.livePriceHits++;
+      return { ...priceData };
+    }
+  } catch (exnPriceErr) {
+    // Continue to Capital fallback
+  }
+
+  const epic = EPICS[pair];
+  if (!epic) return null;
 
   marketDataTelemetry.livePriceMisses++;
 
@@ -8891,30 +8938,56 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       getCapitalAccountBalance().catch(() => null)
     ]);
 
-    const exnPositions = await Promise.all((exnSnapshot?.positions || []).map(async (p) => {
+    const accountTotalPnl = exnAccount ? Number((exnAccount.equity - exnAccount.balance).toFixed(2)) : 0;
+    const isCent = activeTradingConfig.accountType === "cent";
+
+    // Step 1: Calculate raw mark-to-market estimates for each Exness position
+    const rawPosEstimates = await Promise.all((exnSnapshot?.positions || []).map(async (p) => {
       const pair = EXNESS_TO_APEX_MAP[p.instrument] || p.instrument;
       let upl = p.upl;
 
-      // 1. If Exness snapshot returned 0 or undefined, fallback to account floating delta if single position
-      if ((upl === undefined || upl === 0) && exnSnapshot?.positions.length === 1 && exnAccount) {
-        upl = Number((exnAccount.equity - exnAccount.balance).toFixed(2));
+      // If Exness already provided a valid non-zero profit directly, preserve it
+      if (typeof upl === "number" && upl !== 0 && !isNaN(upl)) {
+        return { p, pair, upl };
       }
 
-      // 2. If still undefined or 0, calculate dynamically using live tick/bid/ask
-      if (upl === undefined || upl === 0) {
-        try {
-          const live = await getLivePrice(pair);
-          if (live) {
-            const checkPrice = p.direction === "buy" ? live.bid : live.ask;
-            const diff = p.direction === "buy" ? checkPrice - p.openPrice : p.openPrice - checkPrice;
-            const isCent = activeTradingConfig.accountType === "cent";
-            const cleanInst = p.instrument.replace("c", "");
-            const baseSpec = EXNESS_INSTRUMENT_SPECS[cleanInst] || { contractSize: 100000 };
-            const contractSize = isCent ? (baseSpec.contractSize / 100) : baseSpec.contractSize;
-            const pnlUsd = diff * p.volume * contractSize;
-            upl = isCent ? Number((pnlUsd * 100).toFixed(2)) : Number(pnlUsd.toFixed(2));
-          }
-        } catch {}
+      // Calculate estimate from live market price
+      let estUpl = 0;
+      try {
+        const live = await getLivePrice(pair);
+        if (live && live.bid > 0) {
+          const checkPrice = p.direction.toLowerCase() === "buy" ? live.bid : live.ask;
+          const diff = p.direction.toLowerCase() === "buy" ? (checkPrice - p.openPrice) : (p.openPrice - checkPrice);
+          const cleanInst = p.instrument.replace("c", "");
+          const baseSpec = EXNESS_INSTRUMENT_SPECS[cleanInst] || { contractSize: 100000 };
+          const contractSize = isCent ? (baseSpec.contractSize / 100) : baseSpec.contractSize;
+          const pnlUsd = diff * p.volume * contractSize;
+          estUpl = isCent ? (pnlUsd * 100) : pnlUsd;
+        }
+      } catch {}
+
+      return { p, pair, upl: estUpl };
+    }));
+
+    // Step 2: Reconcile with verified broker account-level floating P&L
+    const posCount = rawPosEstimates.length;
+    const sumEstimated = rawPosEstimates.reduce((acc, item) => acc + item.upl, 0);
+
+    const exnPositions = rawPosEstimates.map(({ p, pair, upl }) => {
+      let finalUpl = upl;
+
+      if (posCount === 1 && accountTotalPnl !== 0) {
+        // Single position carries 100% of broker floating P&L
+        finalUpl = accountTotalPnl;
+      } else if (posCount > 1 && accountTotalPnl !== 0) {
+        if (Math.abs(sumEstimated) > 0.001) {
+          // Weight position by relative price delta to reconcile exactly with broker total
+          const ratio = upl / sumEstimated;
+          finalUpl = Number((accountTotalPnl * ratio).toFixed(2));
+        } else {
+          // Equal distribution fallback if estimates are identical
+          finalUpl = Number((accountTotalPnl / posCount).toFixed(2));
+        }
       }
 
       return {
@@ -8926,11 +8999,11 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
         entryPrice: p.openPrice,
         stopLevel: p.stopLossPrice,
         profitLevel: p.takeProfitPrice,
-        upl: upl ?? 0,
+        upl: Number(finalUpl.toFixed(2)),
         broker: activeTradingConfig.isDemo ? "Exness Demo" : "Exness Real Cent",
         createdDateUTC: p.createTime
       };
-    }));
+    });
 
     const legacyCapPositions = activeTradingConfig.disableCapitalSync ? [] : (capOpenPositions || []).map((p: any) => ({
       dealId: p.position.dealId,

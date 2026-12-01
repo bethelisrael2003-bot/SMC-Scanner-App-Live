@@ -176,11 +176,12 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
           </Card>
         ) : (
           filteredTrades.map((t, idx) => {
+            const isOpen = t.status === "Open" || t.status === "open";
             const isBuy = t.direction === "BUY";
             const rVal = t.rrGained ?? 0;
-            const isWin = rVal > 0 || t.status.includes("WIN");
-            const isLoss = rVal < 0 || t.status.includes("LOSS");
-            const isBE = rVal === 0 && !isLoss;
+            const isWin = !isOpen && (rVal > 0 || (t.status && t.status.includes("WIN")));
+            const isLoss = !isOpen && (rVal < 0 || (t.status && t.status.includes("LOSS")));
+            const isBE = !isOpen && rVal === 0 && !isLoss;
 
             return (
               <div
@@ -218,26 +219,39 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
                 <div className="hidden md:flex items-center gap-2 text-xs text-zinc-400">
                   <span>Entry: <strong className="text-zinc-200">{formatPairPrice(t.pair, t.entryPrice)}</strong></span>
                   <span>→</span>
-                  <span>Exit: <strong className="text-zinc-200">{t.closePrice != null ? formatPairPrice(t.pair, t.closePrice) : "—"}</strong></span>
+                  <span>Exit: <strong className="text-zinc-200">{t.closePrice != null ? formatPairPrice(t.pair, t.closePrice) : (isOpen ? "Open" : "—")}</strong></span>
                 </div>
 
                 {/* Right: R-Multiple Badge & Reason */}
                 <div className="flex items-center gap-2.5 shrink-0">
                   <div className="text-right">
-                    <span
-                      className={`text-xs font-bold px-2 py-0.5 rounded font-mono border inline-block tabular-nums ${
-                        isWin
-                          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                          : isBE
-                          ? "bg-zinc-800 text-zinc-300 border-zinc-700"
-                          : "bg-rose-500/15 text-rose-400 border-rose-500/30"
-                      }`}
-                    >
-                      {formatR(rVal)}
-                    </span>
-                    <span className="text-[10px] text-zinc-500 block uppercase mt-0.5">
-                      {t.closeReason || "CLOSED"}
-                    </span>
+                    {isOpen ? (
+                      <>
+                        <span className="text-xs font-bold px-2 py-0.5 rounded font-mono border inline-block tabular-nums bg-emerald-500/15 text-emerald-400 border-emerald-500/30">
+                          ACTIVE
+                        </span>
+                        <span className="text-[10px] text-emerald-400 block uppercase mt-0.5 font-bold animate-pulse">
+                          RUNNING
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span
+                          className={`text-xs font-bold px-2 py-0.5 rounded font-mono border inline-block tabular-nums ${
+                            isWin
+                              ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                              : isBE
+                              ? "bg-zinc-800 text-zinc-300 border-zinc-700"
+                              : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                          }`}
+                        >
+                          {formatR(rVal)}
+                        </span>
+                        <span className="text-[10px] text-zinc-500 block uppercase mt-0.5">
+                          {t.closeReason || "CLOSED"}
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-zinc-300 transition-colors" />
@@ -320,8 +334,10 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
             {/* Audit Details Table */}
             <div className="p-3.5 rounded-xl bg-[#111721] border border-[#1A222F] space-y-2.5">
               <div className="flex justify-between items-center pb-2 border-b border-zinc-800/80">
-                <span className="text-zinc-500">Close Reason:</span>
-                <span className="font-bold text-cyan-400">{inspectingTrade.closeReason || "CLOSED"}</span>
+                <span className="text-zinc-500">Execution Status:</span>
+                <span className="font-bold text-cyan-400">
+                  {inspectingTrade.status === "Open" ? "ACTIVE / RUNNING ON BROKER" : (inspectingTrade.closeReason || "CLOSED")}
+                </span>
               </div>
 
               <div className="flex justify-between items-center pb-2 border-b border-zinc-800/80">
