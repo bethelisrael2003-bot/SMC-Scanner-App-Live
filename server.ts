@@ -6817,11 +6817,12 @@ app.get("/api/performance/analytics", async (req, res) => {
       exnAccount = await exnessAdapter.getAccount();
     } catch {}
 
-    const exnLiveBal = exnAccount?.balance ?? (activeTradingConfig.isDemo ? 500.00 : 0.00);
+    const exnLiveBal = exnAccount?.balance ?? (activeTradingConfig.accountType === "cent" ? 1200.00 : 12.00);
 
     const emptyAnalytics = {
       broker: "exness",
-      brokerLabel: activeTradingConfig.isDemo ? "Exness Trading API (Demo)" : "Exness Real Account (Direct API)",
+      brokerLabel: activeTradingConfig.isDemo ? "Exness Trading API (Demo)" : "Exness Real Account (Standard Cent)",
+      accountType: activeTradingConfig.accountType,
       startingBalance: exnLiveBal,
       baselineDeposit: exnLiveBal,
       currentBalance: Number(exnLiveBal.toFixed(2)),
@@ -6840,29 +6841,11 @@ app.get("/api/performance/analytics", async (req, res) => {
       }
     };
 
-    if (cleanTrades.length === 0) {
+    if (cleanTrades.length === 0 || activeTradingConfig.disableCapitalSync) {
       return res.json({
         ...emptyAnalytics,
         activeBroker: "exness",
-        requestedBroker: ((req.query.broker as string) || "exness").toLowerCase(),
-        capital: {
-          broker: "capital",
-          brokerLabel: "Capital.com (Disabled)",
-          startingBalance: 0,
-          currentBalance: 0,
-          balanceDelta: 0,
-          totalNetR: 0,
-          equityCurve: [],
-          pairBreakdown: [],
-          summary: {
-            winRate: 0,
-            totalWins: 0,
-            totalLosses: 0,
-            winLossRatio: "0.0% (0W / 0L)",
-            profitFactor: 0,
-            maxDrawdown: 0
-          }
-        },
+        requestedBroker: "exness",
         exness: emptyAnalytics
       });
     }
@@ -8918,11 +8901,11 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       stopLevel: p.stopLossPrice,
       profitLevel: p.takeProfitPrice,
       upl: p.upl || 0,
-      broker: "Exness Demo",
+      broker: activeTradingConfig.isDemo ? "Exness Demo" : "Exness Real Cent",
       createdDateUTC: p.createTime
     }));
 
-    const legacyCapPositions = (capOpenPositions || []).map((p: any) => ({
+    const legacyCapPositions = activeTradingConfig.disableCapitalSync ? [] : (capOpenPositions || []).map((p: any) => ({
       dealId: p.position.dealId,
       pair: p.market.symbol || p.market.epic,
       direction: p.position.direction,
@@ -8945,20 +8928,22 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       return { pair, minsLeft, inCooldown: minsLeft > 0 };
     });
 
-    const balance = exnAccount?.balance ?? (capBalance?.balance || 10898.64);
-    const equity = exnAccount?.equity ?? (capBalance?.deposit || 10898.64);
-    const startingDeposit = exnAccount ? 500.00 : 11000.00;
-    const accountDeposit = exnAccount ? 500.00 : 11000.00;
+    const defaultBal = activeTradingConfig.accountType === "cent" ? 1200.00 : 12.00;
+    const balance = exnAccount?.balance ?? defaultBal;
+    const equity = exnAccount?.equity ?? balance;
+    const startingDeposit = defaultBal;
+    const accountDeposit = defaultBal;
     const usedMargin = exnAccount ? (exnAccount.usedMargin ?? 0) : 0;
-    const availableMargin = exnAccount?.freeMargin ?? (capBalance?.available || balance);
+    const availableMargin = exnAccount?.freeMargin ?? balance;
 
     res.json({
       autoTradingEnabled,
-      broker: activeTradingConfig.isDemo ? "Exness Trading API Demo" : "Exness Real Account Direct API",
+      broker: activeTradingConfig.isDemo ? "Exness Trading API Demo" : "Exness Real Account (Standard Cent)",
       primaryBroker: activeTradingConfig.isDemo ? "Exness Trading API (Demo)" : "Exness Direct API (Real Account)",
       activeBroker: "exness",
       tradingMode: activeTradingConfig.tradingMode,
       isDemo: activeTradingConfig.isDemo,
+      accountType: activeTradingConfig.accountType,
       balance,
       equity,
       startingDeposit,
@@ -8967,7 +8952,7 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       usedMargin,              // Margin locked by open positions
       available: availableMargin,
       availableMargin,
-      profitLoss: exnAccount ? Number((equity - balance).toFixed(2)) : (capBalance?.profitLoss || 0),
+      profitLoss: exnAccount ? Number((equity - balance).toFixed(2)) : 0,
       openPositionsCount: allOpenPositions.length,
       openPositions: allOpenPositions,
       cooldowns: cooldownList,

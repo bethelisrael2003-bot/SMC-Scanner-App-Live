@@ -82,10 +82,10 @@ export const ActivePositionsHud: React.FC<ActivePositionsHudProps> = ({
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
             <span className="font-bold text-white uppercase tracking-wider">
-              Live Broker Position ({openPositions.length}/2 Concurrency)
+              Live Broker Positions ({openPositions.length}/3 Concurrency)
             </span>
           </div>
-          <Badge variant="neutral" size="xs">{openPositions[0]?.broker || "Exness Demo"}</Badge>
+          <Badge variant="success" size="xs">{openPositions[0]?.broker || "Exness Real Cent"}</Badge>
         </div>
 
         {openPositions.map((pos) => {
@@ -195,7 +195,7 @@ export const ActivePositionsHud: React.FC<ActivePositionsHudProps> = ({
           confirmClosePos && (
             <div className="space-y-2.5 mt-1 font-sans">
               <p className="text-zinc-200">
-                You are about to close your active <strong>{confirmClosePos.pair} {confirmClosePos.direction}</strong> position at market price on Capital.com.
+                You are about to close your active <strong>{confirmClosePos.pair} {confirmClosePos.direction}</strong> position at market price on Exness Real Account.
               </p>
               <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono space-y-1.5">
                 <div className="flex justify-between items-center">
@@ -245,7 +245,7 @@ export const ActivePositionsHud: React.FC<ActivePositionsHudProps> = ({
           confirmBePos && (
             <div className="space-y-2.5 mt-1 font-sans">
               <p className="text-zinc-200">
-                Move Stop Loss to your entry fill price (<strong>{confirmBePos.entryPrice}</strong>) on Capital.com?
+                Move Stop Loss to your entry fill price (<strong>{confirmBePos.entryPrice}</strong>) on Exness Real Account?
               </p>
               <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-mono space-y-1.5">
                 <div className="flex justify-between items-center">

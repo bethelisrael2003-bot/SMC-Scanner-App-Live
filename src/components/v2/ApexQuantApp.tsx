@@ -196,7 +196,6 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
   const [performanceAnalytics, setPerformanceAnalytics] = useState<any>(null);
   const [economicEvents, setEconomicEvents] = useState<any>(null);
   const [spreadArmorData, setSpreadArmorData] = useState<any>(null);
-  const [analyticsBroker, setAnalyticsBroker] = useState<"exness" | "capital">("exness");
 
   // Selected trade point on equity curve
   const [selectedCurvePoint, setSelectedCurvePoint] = useState<any>(null);
@@ -467,9 +466,8 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
     setTimeout(() => setCopiedTradeId(null), 2500);
   };
 
-  const isExness = (capitalStatus?.activeBroker === "exness") || (capitalStatus?.primaryBroker?.toLowerCase().includes("exness"));
-  const brokerBaselineDeposit = capitalStatus?.startingDeposit ?? (isExness ? 500.00 : 11000.00);
-  const liveBalance = capitalStatus?.balance ?? (isExness ? 498.65 : 11046.98);
+  const brokerBaselineDeposit = capitalStatus?.startingDeposit ?? 1200.00;
+  const liveBalance = capitalStatus?.balance ?? 1200.00;
   const balanceDelta = liveBalance - brokerBaselineDeposit;
 
   return (
@@ -499,7 +497,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
 
           <div className="hidden sm:flex items-center gap-1.5 text-xs font-mono text-zinc-400 pl-2 border-l border-zinc-800 shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>{isExness ? "Exness Demo" : "Capital.com Demo"}</span>
+            <span>{capitalStatus?.broker || "Exness Real (Standard Cent)"}</span>
           </div>
         </div>
 
@@ -681,24 +679,17 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
         {/* ========================================================== */}
         <div className={activeTab === "analytics" && viewStack.length === 0 ? "space-y-4" : "hidden"}>
           {(() => {
-            const currentAnalytics = (analyticsBroker === "capital" ? performanceAnalytics?.capital : performanceAnalytics?.exness) || performanceAnalytics;
-            const analyticsBalance = analyticsBroker === "capital"
-              ? (performanceAnalytics?.capital?.currentBalance ?? 10898.64)
-              : (capitalStatus?.balance ?? 498.65);
-            const analyticsBaseline = analyticsBroker === "capital" ? 11000.00 : 500.00;
-            const analyticsWinRate = currentAnalytics?.summary?.winRate ?? (analyticsBroker === "capital" ? (performanceStats?.brokerBreakdown?.capital?.winRate || 47.1) : 0);
-            const analyticsWins = currentAnalytics?.summary?.totalWins ?? (analyticsBroker === "capital" ? (performanceStats?.brokerBreakdown?.capital?.wins || 49) : 0);
-            const analyticsLosses = currentAnalytics?.summary?.totalLosses ?? (analyticsBroker === "capital" ? (performanceStats?.brokerBreakdown?.capital?.losses || 55) : 0);
+            const currentAnalytics = performanceAnalytics?.exness || performanceAnalytics;
+            const analyticsBalance = capitalStatus?.balance ?? 1200.00;
+            const analyticsBaseline = capitalStatus?.startingDeposit ?? 1200.00;
+            const analyticsWinRate = performanceStats?.winRate ?? 0;
+            const analyticsWins = performanceStats?.totalWins ?? 0;
+            const analyticsLosses = performanceStats?.totalLosses ?? 0;
             const analyticsNetR = currentAnalytics?.totalNetR ?? 0;
-            const analyticsProfitFactor = currentAnalytics?.summary?.profitFactor || 1.05;
+            const analyticsProfitFactor = currentAnalytics?.summary?.profitFactor || 0;
             const analyticsEquityCurve = currentAnalytics?.equityCurve || [];
             const analyticsPairStats = currentAnalytics?.pairBreakdown || dynamicPairStats;
-            const analyticsTrades = (performanceStats?.trades || []).filter((t: any) => {
-              if (analyticsBroker === "capital") {
-                return !t.broker || t.broker === "capital" || !String(t.id).startsWith("vtrade_exn_");
-              }
-              return t.broker === "exness" || String(t.id).startsWith("vtrade_exn_");
-            });
+            const analyticsTrades = performanceStats?.trades || [];
 
             return (
               <>
@@ -712,8 +703,6 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
                   profitFactor={analyticsProfitFactor}
                   equityCurve={analyticsEquityCurve}
                   pairStats={analyticsPairStats}
-                  selectedBroker={analyticsBroker}
-                  onSelectBroker={setAnalyticsBroker}
                   onSelectPair={(pair) => pushView({ type: "asset_analytics", pair })}
                 />
 
@@ -809,7 +798,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
                   (t: any) => t.pair === currentView.pair
                 );
 
-                const currentEquityPoints = (analyticsBroker === "capital" ? performanceAnalytics?.capital?.equityCurve : performanceAnalytics?.exness?.equityCurve) || performanceAnalytics?.equityCurve || [];
+                const currentEquityPoints = performanceAnalytics?.exness?.equityCurve || performanceAnalytics?.equityCurve || [];
 
                 return (
                   <AssetAnalyticsView

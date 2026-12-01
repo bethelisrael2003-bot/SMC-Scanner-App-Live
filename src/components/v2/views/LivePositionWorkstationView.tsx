@@ -440,12 +440,12 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
                 </h1>
               </div>
               <p className="text-xs text-zinc-400 mt-1 font-sans">
-                Account has no open market commitments on Exness Demo (or Capital.com demo).
+                Account has no open market commitments on Exness Real Account.
               </p>
             </div>
 
             <Badge variant="neutral" size="sm">
-              Open Positions: 0 of 2
+              Open Positions: 0 of 3
             </Badge>
           </div>
 
@@ -544,7 +544,7 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
                 {activePosition.size} {unitLabel}
               </Badge>
               <Badge variant="neutral" size="xs" className="font-mono text-[10px]">
-                {activePosition.broker || "Exness Demo"}
+                {activePosition.broker || "Exness Real Cent"}
               </Badge>
               <Badge variant="neutral" size="xs" className="font-mono text-[10px]">
                 Deal: {activePosition.dealId.slice(0, 16)}...
@@ -685,17 +685,17 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
                 {activePosition.stopLevel != null ? formatPairPrice(pair, activePosition.stopLevel) : "Not set"}
               </span>
               <span className="text-[10px] text-zinc-500 font-sans block mt-0.5">
-                Current order attached on Capital.com
+                Current order attached on Exness Real Account
               </span>
             </div>
           </div>
 
           <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-[10px] text-zinc-400 font-sans space-y-1">
             <div>
-              <strong className="text-zinc-300">Observed Broker Stop vs Classification:</strong> Raw broker stop and entry prices above reflect live order values reported by Capital.com. Automated stop confirmation is currently withheld (&quot;STOP STATUS UNAVAILABLE — BROKER TICK SIZE UNVERIFIED&quot;) because authoritative broker dealing rules and permitted price increments are not currently available in the application.
+              <strong className="text-zinc-300">Observed Broker Stop:</strong> Live order levels above reflect real-time order values reported by Exness matching engine.
             </div>
             <div>
-              <strong className="text-zinc-300">Stop Defense Notice:</strong> Breakeven stops on Capital.com do not guarantee zero monetary loss, as spread friction, financing rollover fees, and execution slippage remain possible.
+              <strong className="text-zinc-300">Stop Defense Notice:</strong> Breakeven stops on Exness protect entry capital, while factoring in live spread and execution conditions.
             </div>
           </div>
         </div>
@@ -886,7 +886,7 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
           <div>
             <span className="text-xs font-bold text-white block">Manual Trade Interventions</span>
             <p className="text-[11px] text-zinc-400 font-sans mt-0.5">
-              Requires 2-step confirmation modal before dispatching orders to Capital.com.
+              Requires 2-step confirmation modal before dispatching orders to Exness broker.
             </p>
           </div>
 

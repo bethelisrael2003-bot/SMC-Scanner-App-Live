@@ -107,13 +107,13 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
           <div className="p-3 rounded-xl bg-[#111721] border border-[#1A222F]">
             <span className="text-[10px] text-zinc-500 uppercase block">Broker Target Account</span>
             <span className="text-sm font-bold text-white mt-0.5 block">{brokerAccount}</span>
-            <span className="text-[10px] text-zinc-400 mt-1 block">Exness Trading API Demo</span>
+            <span className="text-[10px] text-zinc-400 mt-1 block">Exness Real (Standard Cent)</span>
           </div>
 
           <div className="p-3 rounded-xl bg-[#111721] border border-[#1A222F]">
             <span className="text-[10px] text-zinc-500 uppercase block">Verified Live Equity</span>
             <span className="text-sm font-bold text-emerald-400 mt-0.5 block">{formatUSD(brokerBalance)}</span>
-            <span className="text-[10px] text-zinc-400 mt-1 block">USD Base Currency</span>
+            <span className="text-[10px] text-zinc-400 mt-1 block">USC / USD Account Currency</span>
           </div>
         </div>
 
@@ -122,7 +122,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
           <div>
             <span className="text-xs font-bold text-white block">Automated Broker Execution</span>
             <p className="text-[11px] text-zinc-400 font-sans mt-0.5">
-              Fires confirmed Grade A+ / Grade A setups on Exness demo via direct Trading API
+              Fires confirmed Grade A+ / Grade A setups on Exness Real Standard Cent Account via direct Trading API
             </p>
           </div>
 
