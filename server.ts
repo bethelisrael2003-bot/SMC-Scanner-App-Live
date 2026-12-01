@@ -212,6 +212,8 @@ export interface TradingConfig {
   liveTradingStartTimestamp: string;
   riskPerTradeUsd: number;
   autoTradingEnabled: boolean;
+  maxConcurrentTrades: number;
+  maxPreciousMetalsConcurrent: number;
 }
 
 export function getTradingConfig(): TradingConfig {
@@ -241,6 +243,8 @@ export function getTradingConfig(): TradingConfig {
     liveTradingStartTimestamp: fileConfig.liveTradingStartTimestamp || "2026-12-01T00:00:00Z",
     riskPerTradeUsd: Number(process.env.RISK_PER_TRADE_USD || fileConfig.riskPerTradeUsd || defaultRisk),
     autoTradingEnabled: fileConfig.autoTradingEnabled !== undefined ? Boolean(fileConfig.autoTradingEnabled) : true,
+    maxConcurrentTrades: Number(process.env.MAX_CONCURRENT_TRADES || fileConfig.maxConcurrentTrades || 3),
+    maxPreciousMetalsConcurrent: Number(fileConfig.maxPreciousMetalsConcurrent || 1),
   };
 }
 
@@ -875,11 +879,29 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       }
     }
 
-    // ── GUARD 3: Maximum 2 Concurrent Trades Portfolio-Wide ───────────
+    // ── GUARD 3: Maximum Concurrent Trades Portfolio-Wide (Default: 3) ───────────
+    const maxAllowedConcurrent = activeTradingConfig.maxConcurrentTrades || 3;
     const totalOpenCount = openPositions.length + (exnSnapshot.positions || []).length;
-    if (totalOpenCount >= 2) {
-      console.log(`[EXNESS DEMO] Blocked: Maximum portfolio concurrency reached (${totalOpenCount}/2 open across brokers).`);
-      return { success: false, reason: "Maximum 2 open positions reached" };
+    if (totalOpenCount >= maxAllowedConcurrent) {
+      console.log(`[EXNESS EXECUTION] Blocked: Maximum portfolio concurrency reached (${totalOpenCount}/${maxAllowedConcurrent} open across brokers).`);
+      return { success: false, reason: `Maximum ${maxAllowedConcurrent} open positions reached` };
+    }
+
+    // ── GUARD 3B: Precious Metals Correlation Guard (Gold & Silver Mutual Exclusion) ───
+    const isIncomingMetal = trade.pair.includes("XAU") || trade.pair.includes("XAG") || trade.pair.toUpperCase().includes("GOLD") || trade.pair.toUpperCase().includes("SILVER");
+    if (isIncomingMetal) {
+      const activeMetalOnCapital = openPositions.some((p: any) => {
+        const sym = (p.market?.symbol || p.market?.epic || "").toUpperCase();
+        return sym.includes("XAU") || sym.includes("XAG") || sym.includes("GOLD") || sym.includes("SILVER");
+      });
+      const activeMetalOnExness = (exnSnapshot.positions || []).some((p: any) => {
+        const inst = (p.instrument || "").toUpperCase();
+        return inst.includes("XAU") || inst.includes("XAG") || inst.includes("GOLD") || inst.includes("SILVER");
+      });
+      if (activeMetalOnCapital || activeMetalOnExness) {
+        console.log(`[EXNESS EXECUTION] 🛡️ Blocked by Metals Correlation Guard: Another precious metal (Gold/Silver) is already open. Incoming ${trade.pair} rejected to prevent correlated exposure.`);
+        return { success: false, reason: "Metals correlation guard: only 1 precious metal position (Gold or Silver) allowed concurrently" };
+      }
     }
 
     // ── GUARD 4: Setup Hash Deduplication ─────────────────────────────
@@ -8917,7 +8939,8 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       openPositionsCount: allOpenPositions.length,
       openPositions: allOpenPositions,
       cooldowns: cooldownList,
-      maxConcurrent: 2,
+      maxConcurrent: activeTradingConfig.maxConcurrentTrades || 3,
+      maxPreciousMetalsConcurrent: activeTradingConfig.maxPreciousMetalsConcurrent || 1,
       activePairs: INSTITUTIONAL_CORE_PAIRS,
       legacyOpenPositionsCount: legacyCapPositions.length,
       isSimulationMode: exnessAdapter.getIsSimulationMode()

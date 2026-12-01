@@ -93,7 +93,20 @@ Click **Save Changes**. Render will automatically redeploy and connect to your S
 
 ---
 
-## 5. Security & Verification
+## 5. Portfolio Concurrency & Correlation Protection Rules
+
+The trading engine enforces strict institutional risk limits:
+1. **Max 3 Concurrent Trades Portfolio-Wide:**
+   - The bot can hold up to 3 open positions simultaneously across EUR/USD, GBP/JPY, and Metals.
+2. **Precious Metals Correlation Guard (Single Metal Slot):**
+   - Gold (`XAUUSD`) and Silver (`XAGUSD`) are strongly correlated.
+   - If a Gold trade is open, incoming Silver setups are blocked.
+   - If a Silver trade is open, incoming Gold setups are blocked.
+   - This prevents over-exposure to precious metals while allowing Forex pairs (`EURUSD`, `GBPJPY`) to trade freely alongside the open metal.
+
+---
+
+## 6. Security & Verification
 
 1. **Verify Credentials & Cent Mode:**
    ```bash
