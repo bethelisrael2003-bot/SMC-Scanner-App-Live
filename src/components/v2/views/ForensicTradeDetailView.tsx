@@ -93,7 +93,7 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
   const rawSetup = trade.setupType || "Institutional SMC";
   const cleanSetup = rawSetup.replace(/\s*\([^\)]*\)\s*/g, "").trim() || "Institutional SMC";
 
-  // Reconciled dollar P&L (derived strictly at $25.00 risk parity standard unless broker cash P&L explicitly exists)
+  // Reconciled dollar P&L (derived strictly at 36 USC / $0.36 risk parity standard unless broker cash P&L explicitly exists)
   const dollarPnl = useMemo(() => {
     if (equityPoint && typeof equityPoint.dollarPnl === "number") {
       return equityPoint.dollarPnl;
@@ -101,8 +101,8 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
     if (typeof trade.dollarPnl === "number") {
       return trade.dollarPnl;
     }
-    // Standard $25.00 risk parity calculation: R * $25
-    return Number((rVal * 25.0).toFixed(2));
+    // Standard Cent risk parity calculation: R * $0.36 (36 USC)
+    return Number((rVal * 0.36).toFixed(2));
   }, [equityPoint, trade.dollarPnl, rVal]);
 
   // Chronological Timestamp Relationship Validation
@@ -442,7 +442,7 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
           <div className="p-2.5 rounded-xl bg-[#111721] border border-[#1A222F]">
             <span className="text-[10px] text-zinc-500 uppercase block">Risk Sizing</span>
             <span className="font-bold text-amber-400 mt-0.5 block">
-              $25.00 Parity Standard <span className="text-[9px] text-zinc-500 font-normal">(Derived)</span>
+              36 USC ($0.36) Parity <span className="text-[9px] text-zinc-500 font-normal">(Standard Cent)</span>
             </span>
           </div>
 
@@ -679,7 +679,7 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
               <strong className={anomaly.hasAnomaly ? "text-amber-400" : isWin ? "text-emerald-400" : isBE ? "text-zinc-300" : "text-rose-400"}>
                 {formatR(rVal)}
               </strong>{" "}
-              ({dollarPnl >= 0 ? `+${formatUSD(dollarPnl)}` : formatUSD(dollarPnl)} derived at $25 risk parity).
+              ({dollarPnl >= 0 ? `+${formatUSD(dollarPnl)}` : formatUSD(dollarPnl)} derived at 36 USC risk parity).
               {!timestampChronology.isValid && (
                 <span className="block mt-0.5 text-[10px] text-amber-300/80 font-sans">
                   Note: {timestampChronology.explanation}

@@ -49,11 +49,11 @@ export const PositionSizer: React.FC<PositionSizerProps> = ({
     }
   };
 
-  // Quick risk presets
+  // Quick risk presets (Standard Cent risk parity)
   const riskOptions = [
-    { value: "15", label: "$15.00" },
-    { value: "25", label: "$25.00 (Parity)" },
-    { value: "50", label: "$50.00" },
+    { value: "0.24", label: "24 USC (2%)" },
+    { value: "0.36", label: "36 USC (3% Parity)" },
+    { value: "0.60", label: "60 USC (5%)" },
   ];
 
   // Exact $25 flat risk parity calculation (100% genuine math preserved)
@@ -112,7 +112,7 @@ export const PositionSizer: React.FC<PositionSizerProps> = ({
           </div>
 
           <Badge variant="success" size="sm">
-            $25.00 Parity Standard
+            36 USC (3.0%) Parity
           </Badge>
         </div>
 

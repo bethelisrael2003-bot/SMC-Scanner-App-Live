@@ -463,10 +463,10 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
             <div className="p-3 rounded-xl bg-[#111721] border border-[#1A222F]">
               <span className="text-[10px] text-zinc-500 uppercase block font-bold">Open Positions</span>
               <span className="text-sm font-bold text-white mt-1 block tabular-nums">
-                0 of 2
+                0 of 3
               </span>
               <span className="text-[10px] text-zinc-500 font-sans block mt-0.5">
-                Maximum 2 concurrent trades
+                Maximum 3 concurrent trades
               </span>
             </div>
 

@@ -815,7 +815,7 @@ export const MacroEventIntelligenceView: React.FC<MacroEventIntelligenceProps> =
           </div>
 
           <div className="p-2.5 rounded-xl bg-[#111721] border border-[#1A222F] text-[10px] text-zinc-400 font-sans">
-            <strong className="text-zinc-300">Safety Policy:</strong> This risk awareness briefing is educational and analytical. It does not introduce new trading rules, alter automated execution, or modify existing $25 flat risk parity calculations.
+            <strong className="text-zinc-300">Safety Policy:</strong> This risk awareness briefing is educational and analytical. It does not introduce new trading rules, alter automated execution, or modify existing 36 USC ($0.36) risk parity calculations.
           </div>
         </div>
       </Card>

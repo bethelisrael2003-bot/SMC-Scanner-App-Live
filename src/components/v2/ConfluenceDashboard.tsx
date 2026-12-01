@@ -142,8 +142,8 @@ export const ConfluenceDashboard: React.FC<ConfluenceDashboardProps> = ({
                 </div>
 
                 <div className="text-[11px] text-zinc-300 p-2 rounded-lg bg-zinc-950/60 border border-zinc-800/80">
-                  <span className="font-bold text-amber-400">$25 Parity: </span>
-                  Target risk normalized to $25.00 flat USD. Stop Loss moves to Breakeven at +0.75R profit.
+                  <span className="font-bold text-amber-400">36 USC Parity: </span>
+                  Target risk normalized to 36 USC ($0.36 USD / 3.0%). Stop Loss moves to Breakeven at +0.75R profit.
                 </div>
               </div>
             ) : (

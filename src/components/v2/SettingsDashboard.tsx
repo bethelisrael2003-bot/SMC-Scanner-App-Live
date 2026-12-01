@@ -155,16 +155,16 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
         description={
           <div className="space-y-2.5 mt-1 font-sans">
             <p className="text-zinc-200">
-              Automated broker execution will allow the 24/7 cloud engine to autonomously place Exness demo orders when confirmed <strong>Grade A+ / Grade A setups</strong> satisfy the <strong>80% confluence threshold</strong>.
+              Automated broker execution will allow the 24/7 cloud engine to autonomously place Exness Real orders when confirmed <strong>Grade A+ / Grade A setups</strong> satisfy the <strong>80% confluence threshold</strong>.
             </p>
             <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] font-mono space-y-1 text-zinc-400">
               <div className="text-zinc-300 font-bold uppercase text-[10px] tracking-wider mb-1">
                 Active Cloud Safeguards:
               </div>
-              <div>• $25.00 Flat Risk Parity sizing per trade</div>
+              <div>• 36 USC ($0.36) Flat Risk Parity sizing per trade (3.0% of 1,200 USC)</div>
               <div>• 2-Hour Post-Loss Lockout on recent loss pairs</div>
-              <div>• Daily Drawdown Circuit Breaker (Max 2 losses / -$50/day)</div>
-              <div>• Max 1 trade per pair per day cap</div>
+              <div>• Daily Drawdown Circuit Breaker (Max 2 losses / -72 USC per day)</div>
+              <div>• Precious Metals Mutual Exclusion (Max 1 Gold or Silver trade)</div>
               <div>• Dynamic Spread Armor &amp; News Lockout gates</div>
             </div>
 

@@ -203,8 +203,8 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
   // News Radar Filter
   const [calendarFilter, setCalendarFilter] = useState<string>("ALL");
 
-  // Sizer State ($25 Flat Risk Model)
-  const [targetRiskUsd, setTargetRiskUsd] = useState<number>(25.0);
+  // Sizer State (36 USC / $0.36 Flat Risk Model)
+  const [targetRiskUsd, setTargetRiskUsd] = useState<number>(0.36);
   const [customSlPips, setCustomSlPips] = useState<number>(30.0);
   const [chartTimeframe, setChartTimeframe] = useState<"M15" | "H1" | "H4">("M15");
 
@@ -539,7 +539,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
         <div className="flex items-center gap-2 min-w-0">
           <Radio className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
           <span className="truncate text-zinc-300">
-            {briefingData?.briefingPhase || "Active Market Session · Capital Protected with $25 Flat Risk Parity"}
+            {briefingData?.briefingPhase || "Active Market Session · Capital Protected with 36 USC (3.0%) Risk Parity"}
           </span>
         </div>
 
@@ -634,10 +634,10 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
               <div className="p-2.5 rounded-xl bg-[#111721] border border-[#1A222F] space-y-1">
                 <span className="text-[10px] text-zinc-500 uppercase block font-bold">Portfolio Concurrency</span>
                 <span className="font-bold text-white text-sm block tabular-nums">
-                  {capitalStatus?.openPositionsCount ?? 0} of 2 Active
+                  {capitalStatus?.openPositionsCount ?? 0} of 3 Active
                 </span>
                 <span className="text-[10px] text-zinc-500 block truncate">
-                  $25.00 Flat Risk Parity
+                  36 USC (3.0%) Risk Parity
                 </span>
               </div>
             </div>
@@ -817,7 +817,6 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
                   (t: any) => t.id === currentView.tradeId
                 ) || null;
                 const allCurvePoints = [
-                  ...(performanceAnalytics?.capital?.equityCurve || []),
                   ...(performanceAnalytics?.exness?.equityCurve || []),
                   ...(performanceAnalytics?.equityCurve || [])
                 ];
