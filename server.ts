@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import mongoose from "mongoose";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
+import helmet from "helmet";
 import * as crypto from "crypto";
 import { initializeApp, cert } from 'firebase-admin';
 import { getMessaging } from 'firebase-admin/messaging';
@@ -90,7 +91,42 @@ try {
 
 const app = express();
 app.set("trust proxy", 1);
-app.use(cors());
+
+const allowedOrigins = [
+  "https://smc-scanner-frontend.vercel.app",
+  "http://localhost:5173",
+  "http://localhost:3000",
+  "http://localhost",
+  "capacitor://localhost",
+  "https://localhost"
+];
+
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin) || origin.endsWith(".vercel.app") || origin.endsWith(".onrender.com")) {
+      return callback(null, true);
+    }
+    console.warn(`[CORS BLOCKED] Unauthorized origin: ${origin}`);
+    return callback(new Error("Not allowed by CORS"), false);
+  },
+  credentials: true
+}));
+
+// ===== SECURITY HEADERS =====
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", "data:", "https:", "blob:"],
+      connectSrc: ["'self'", "https:", "wss:"],
+      frameSrc: ["'none'"],
+    }
+  },
+  crossOriginEmbedderPolicy: false,
+}));
+
 app.use(express.json());
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -6561,10 +6597,10 @@ function secretMatches(provided: unknown): boolean {
   }
 }
 
-function requireAdmin(req: any, res: any): boolean {
+function requireAdmin(req: any, res: any, next?: any): boolean {
   if (!ADMIN_SECRET) {
-    console.warn("[ADMIN WARNING] Mutation refused: ADMIN_SECRET (or CRON_SECRET) is not configured on the server. Set it in Render → Environment.");
-    res.status(503).json({ error: "Admin operations disabled: ADMIN_SECRET is not configured on the server." });
+    console.error("[SECURITY ERROR] ADMIN_SECRET not configured");
+    res.status(500).json({ error: "Server configuration error: ADMIN_SECRET not set" });
     return false;
   }
   const authHeader = req.headers && (req.headers["authorization"] || req.headers["Authorization"]);
@@ -6572,60 +6608,111 @@ function requireAdmin(req: any, res: any): boolean {
     ? authHeader.slice(7).trim()
     : null;
 
-  const provided = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || req.headers["x-cron-secret"]))
+  const providedSecret = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || req.headers["x-cron-secret"]))
     || bearerToken
     || (req.body && req.body.adminSecret)
-    || req.query.secret;
+    || req.query?.secret;
 
-  if (!secretMatches(provided)) {
-    console.warn(`[ADMIN WARNING] Unauthorized admin mutation attempt (${req.method} ${req.path}).`);
-    res.status(401).json({ error: "Unauthorized: invalid or missing admin secret (x-admin-secret header or Bearer token)." });
+  if (!providedSecret || !secretMatches(providedSecret)) {
+    console.warn(`[AUTH FAILED] Admin access attempt from IP: ${req.ip || req.socket?.remoteAddress} (${req.method} ${req.path})`);
+    res.status(401).json({ error: "Unauthorized: Invalid or missing admin secret." });
     return false;
+  }
+  if (typeof next === "function") {
+    next();
   }
   return true;
 }
 
-// ── Rate Limiters (express-rate-limit) ──
+// ===== SMART RATE LIMITING CONFIGURATION =====
+
+// 1. Admin Limiter: Only blocks BRUTE FORCE (wrong passwords). 
+// Allows unlimited requests if the secret is CORRECT.
 const adminLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // Max 10 attempts per IP
-  message: { error: "Too many admin requests, please try again later." },
+  max: 20, // Allow 20 FAILED attempts before blocking IP
+  message: { error: "Too many failed admin login attempts. Please wait." },
   standardHeaders: true,
+  skip: (req) => {
+    const authHeader = req.headers && (req.headers["authorization"] || req.headers["Authorization"]);
+    const bearerToken = typeof authHeader === "string" && authHeader.startsWith("Bearer ")
+      ? authHeader.slice(7).trim()
+      : null;
+    const provided = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || req.headers["x-cron-secret"]))
+      || bearerToken
+      || (req.body && req.body.adminSecret)
+      || req.query?.secret;
+    return secretMatches(provided);
+  },
+  keyGenerator: (req) => req.ip || req.socket?.remoteAddress || "unknown",
 });
 
-const deviceRegisterLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hour
-  max: 5, // Max 5 token registrations per IP per hour
-  message: { error: "Too many device registrations, please try again later." },
-  standardHeaders: true,
-});
-
+// 2. Cron Limiter: Allows frequent pings (every 1 min) from monitors.
 const cronLimiter = rateLimit({
   windowMs: 5 * 60 * 1000, // 5 minutes
-  max: 3, // Max 3 cron triggers per IP
-  message: { error: "Cron trigger rate limit exceeded." },
+  max: 50, // Allow 50 requests (enough for 1-min pings + retries)
+  message: { error: "Cron endpoint overloaded." },
+  standardHeaders: true,
+});
+
+// 3. Device Register Limiter: Relaxed for home Wi-Fi (shared IP).
+const deviceRegisterLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 30, // Allow 30 registrations per hour per IP (supports multiple devices)
+  message: { error: "Too many device registrations. Please wait an hour." },
+  standardHeaders: true,
+});
+
+// 4. Precision Scan Limiter: Prevents accidental spamming of heavy scans.
+const precisionScanLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 5, // Allow 5 manual scans per 10 mins
+  message: { error: "Precision scan rate limit exceeded." },
   standardHeaders: true,
 });
 
 app.use("/api/admin/", adminLimiter);
 
-app.post("/api/device/register", deviceRegisterLimiter, (req, res) => {
-  // Client endpoint (called by the app itself) — NOT admin-gated (the secret
-  // would ship inside the APK, and installed APKs send no header). Hardened
-  // instead: format validation + bounded registration list (2026-09-17 audit).
-  const { token } = req.body;
-  if (typeof token !== "string" || token.length < 20 || token.length > 512) {
-    return res.status(400).json({ error: "Invalid token format" });
-  }
-  if (!deviceTokens.includes(token)) {
-    if (deviceTokens.length >= MAX_DEVICE_TOKENS) {
-      deviceTokens.shift(); // bound the list: drop the oldest registration
+app.post("/api/device/register", deviceRegisterLimiter, async (req, res) => {
+  try {
+    const { token } = req.body;
+    
+    // Validate token exists and is a string
+    if (!token || typeof token !== "string") {
+      return res.status(400).json({ error: "Device token is required" });
     }
-    deviceTokens.push(token);
-    saveDeviceTokens();
-    console.log(`[PUSH] Registered device token. Total registered devices: ${deviceTokens.length}`);
+    
+    // Validate token length and format
+    if (token.length < 10 || token.length > 500) {
+      return res.status(400).json({ error: "Invalid device token length" });
+    }
+    
+    // Basic Firebase token pattern validation
+    const firebaseTokenPattern = /^[A-Za-z0-9_:-]+$/;
+    if (!firebaseTokenPattern.test(token)) {
+      return res.status(400).json({ error: "Invalid token format" });
+    }
+    
+    // Only add if not already registered
+    if (!deviceTokens.includes(token)) {
+      if (deviceTokens.length >= MAX_DEVICE_TOKENS) {
+        console.log(`[DEVICE] Evicting oldest token, current count: ${deviceTokens.length}`);
+        deviceTokens.shift();
+      }
+      deviceTokens.push(token);
+      saveDeviceTokens();
+      console.log(`[DEVICE] New token registered. Total tokens: ${deviceTokens.length}`);
+    }
+    
+    res.json({ 
+      success: true, 
+      message: "Device registered successfully",
+      totalTokens: deviceTokens.length
+    });
+  } catch (error) {
+    console.error("[DEVICE REGISTER ERROR]", error);
+    res.status(500).json({ error: "Failed to register device" });
   }
-  res.json({ success: true, registered: deviceTokens.length });
 });
 
 // Manual Push Notification Test Endpoint
@@ -6679,24 +6766,28 @@ app.get("/api/signals", (req, res) => {
 
 // Trigger full background scan & position update cycle via external Cron/Ping request
 app.all(["/api/cron/trigger"], cronLimiter, async (req, res) => {
-  console.log("[CRON] Received external heartbeat / trigger request.");
+  const authHeader = req.headers && (req.headers["authorization"] || req.headers["Authorization"]);
+  const bearerToken = typeof authHeader === "string" && authHeader.startsWith("Bearer ")
+    ? authHeader.slice(7).trim()
+    : null;
   
-  // Security check: If CRON_SECRET is configured in env, require it as query parameter or header
-  const configuredSecret = process.env.CRON_SECRET;
+  const providedSecret = (req.headers && (req.headers["x-cron-secret"] || req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"]))
+    || bearerToken
+    || req.query?.secret;
+  const configuredSecret = process.env.CRON_SECRET || process.env.ADMIN_SECRET;
+
   if (configuredSecret) {
-    const providedSecret = req.query.secret || req.headers["x-cron-secret"];
-    if (providedSecret !== configuredSecret) {
-      console.warn("[CRON WARNING] Unauthorized attempt to trigger background cycle (Invalid Secret).");
+    if (!providedSecret || !secretMatches(providedSecret)) {
+      console.warn(`[CRON AUTH FAILED] Unauthorized cron attempt from IP: ${req.ip || req.socket?.remoteAddress}`);
       return res.status(401).json({
         success: false,
-        error: "Unauthorized: Invalid or missing secret token. Set ?secret=YOUR_SECRET in URL."
+        error: "Unauthorized: Invalid or missing cron secret."
       });
     }
-  } else {
-    console.warn("[CRON WARNING] Cron endpoint was triggered without verification because CRON_SECRET env variable is not set. Consider setting CRON_SECRET for security.");
   }
 
   try {
+    console.log("[CRON] External heartbeat / background cycle initiated.");
     if (isScanningBackground) {
       return res.json({
         success: true,
@@ -6705,19 +6796,19 @@ app.all(["/api/cron/trigger"], cronLimiter, async (req, res) => {
       });
     }
 
-    // Directly execute the full background scan & position updates
     await runBackgroundCycle();
 
     res.json({
       success: true,
-      message: "Background cycle executed successfully via CRON.",
+      message: "Background scan completed",
+      timestamp: new Date().toISOString(),
       status: lastAutoScannerStatus
     });
-  } catch (error) {
-    console.error("[CRON ERROR] Failed to run background cycle:", error);
+  } catch (error: any) {
+    console.error("[CRON ERROR]", error);
     res.status(500).json({
-      success: false,
-      error: (error as any).message || "Internal Cron Trigger Error"
+      error: "Scan failed",
+      details: error instanceof Error ? error.message : "Unknown error"
     });
   }
 });
@@ -7387,8 +7478,27 @@ app.get("/api/scan", async (req, res) => {
 // Live TradingView-style chart candles for Deep-Dive UI (Native M5 & M30 supported via Exness)
 app.get("/api/candles/:pair/:timeframe", async (req, res) => {
   try {
-    const pair = decodeURIComponent(req.params.pair);
+    const rawPair = decodeURIComponent(req.params.pair);
     const timeframe = req.params.timeframe;
+
+    // Validate pair format - only allow alphanumeric, underscores, hyphens, slashes
+    const validPairPattern = /^[A-Za-z0-9_/ -]+$/;
+    if (!validPairPattern.test(rawPair)) {
+      return res.status(400).json({ error: "Invalid pair format" });
+    }
+
+    const cleanPair = rawPair.replace("/", "").replace("c", "").toUpperCase();
+    const allowedPairs = [
+      "EURUSD", "GBPJPY", "XAUUSD", "XAGUSD",
+      "USDJPY", "GBPUSD", "AUDUSD", "USDCAD", "NZDUSD", "USDCHF"
+    ];
+    if (!allowedPairs.includes(cleanPair)) {
+      return res.status(400).json({
+        error: "Pair not in whitelist",
+        validPairs: allowedPairs
+      });
+    }
+
     const tfMap: Record<string, string> = {
       M1: "M1",
       M5: "M5",
@@ -7403,7 +7513,7 @@ app.get("/api/candles/:pair/:timeframe", async (req, res) => {
       "4h": "H4",
       "1day": "D1"
     };
-    const candles = await getCandles(pair, tfMap[timeframe] || timeframe, 200);
+    const candles = await getCandles(rawPair, tfMap[timeframe] || timeframe, 200);
     if (!candles) return res.status(404).json({ error: "No candles found" });
     res.json(candles.map((c: any) => ({
       time: Math.floor(new Date(c.t).getTime() / 1000),
@@ -7783,16 +7893,34 @@ app.post("/api/performance/restore", async (req, res) => {
 // PRECISION INTRADAY TRADING API ENDPOINTS (separate system)
 // ═══════════════════════════════════════════════════════════════════════
 
-// Scan all pairs with the precision engine (background or on-demand)
-app.get("/api/precision/scan", async (req, res) => {
+// READ-ONLY status check (safe for GET, no auth needed)
+app.get("/api/precision/scan/status", async (req, res) => {
   try {
+    res.json({
+      signalsCount: precisionSignalsMemory.length,
+      tradesCount: precisionTradesMemory.length,
+      scannerActive: isScanningBackground,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error("[PRECISION STATUS ERROR]", error);
+    res.status(500).json({ error: "Failed to get scanner status" });
+  }
+});
+
+// EXECUTE scan and trades (requires POST + admin auth + rate limiting)
+app.post("/api/precision/scan/execute", precisionScanLimiter, requireAdmin, async (req, res) => {
+  try {
+    console.log("[PRECISION SCAN] Manual execution triggered by admin");
     const results: any[] = [];
+    let signalsGenerated = 0;
+    let tradesExecuted = 0;
     const pairs = Object.keys(EPICS);
+
     for (const pair of pairs) {
       const result = await analyzePrecisionPair(pair);
       if (result) {
         results.push(result);
-        // If qualified → generate a signal
         if (result.qualified && result.direction && result.entry) {
           const existing = precisionSignalsMemory.some(sig =>
             sig.pair === pair && sig.status === "active" &&
@@ -7820,8 +7948,8 @@ app.get("/api/precision/scan", async (req, res) => {
             };
             precisionSignalsMemory.push(newSignal);
             savePrecisionSignals(precisionSignalsMemory);
+            signalsGenerated++;
 
-            // Auto-open a precision paper trade
             const existingTrade = precisionTradesMemory.some(t => t.pair === pair && t.status === "open");
             if (!existingTrade) {
               const newTrade: PrecisionTrade = {
@@ -7839,12 +7967,43 @@ app.get("/api/precision/scan", async (req, res) => {
               };
               precisionTradesMemory.push(newTrade);
               savePrecisionTrades(precisionTradesMemory);
+              tradesExecuted++;
               console.log(`[PRECISION] 🎯 SIGNAL + TRADE: ${pair} ${result.direction} @ ${result.entry} | SL ${result.sl} | TP ${result.tp} | R:R 1:${result.rr}`);
             }
           }
         }
       }
-      await new Promise(r => setTimeout(r, 300));
+      await new Promise(r => setTimeout(r, 200));
+    }
+
+    res.json({ 
+      success: true, 
+      message: "Precision scan executed successfully",
+      signalsGenerated,
+      tradesExecuted,
+      scanned: results.length,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error: any) {
+    console.error("[PRECISION SCAN ERROR]", error);
+    res.status(500).json({ 
+      error: "Scan execution failed",
+      details: error instanceof Error ? error.message : "Unknown error"
+    });
+  }
+});
+
+// Scan all pairs with the precision engine (read-only safe view for frontend)
+app.get("/api/precision/scan", async (req, res) => {
+  try {
+    const results: any[] = [];
+    const pairs = Object.keys(EPICS);
+    for (const pair of pairs) {
+      const result = await analyzePrecisionPair(pair);
+      if (result) {
+        results.push(result);
+      }
+      await new Promise(r => setTimeout(r, 200));
     }
     res.json({ scanned: results.length, qualified: results.filter(r => r.qualified).length, results });
   } catch (err) {
@@ -9431,3 +9590,28 @@ app.get("/api/health", (req, res) => {
     },
   });
 });
+
+// ===== GLOBAL ERROR HANDLING =====
+
+// Express error handler middleware
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  console.error("[EXPRESS ERROR]", err.stack || err);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ 
+    error: "Internal Server Error",
+    timestamp: new Date().toISOString(),
+    path: req.path
+  });
+});
+
+// Process-level exception traps
+process.on("unhandledRejection", (reason, promise) => {
+  console.error("[FATAL ERROR] Unhandled Promise Rejection at:", promise);
+  console.error("[FATAL ERROR] Reason:", reason);
+});
+
+process.on("uncaughtException", (error) => {
+  console.error("[FATAL ERROR] Uncaught Exception:", error.stack || error);
+});
+
+console.log("[SECURITY] Global error handlers and process traps installed");
