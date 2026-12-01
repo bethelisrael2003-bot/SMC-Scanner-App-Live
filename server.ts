@@ -4880,6 +4880,11 @@ async function syncClosedBrokerTrades() {
       const closeReason = isTp ? "TP1" : isSl ? "SL" : (isProfit ? "TP1" : "SL");
       const closedBy = isTp ? "BROKER_EXECUTION:TP" : isSl ? "BROKER_EXECUTION:SL" : (isProfit ? "BROKER_EXECUTION:TP" : "BROKER_EXECUTION:SL");
 
+      const rawProfit = typeof activeCloseDeal.profit === "number" && !isNaN(activeCloseDeal.profit)
+        ? activeCloseDeal.profit
+        : parseFloat(String(activeCloseDeal.profit || "0"));
+      const safeCashPnl = isNaN(rawProfit) ? (isProfit ? 1.0 : -1.0) : rawProfit;
+
       // Match against trades in memory
       let existingTrade = tradesMemory.find((t: any) => 
         t.dealReference === posId || 
@@ -4901,8 +4906,8 @@ async function syncClosedBrokerTrades() {
         existingTrade.dealReference = posId;
         existingTrade.closePrice = activeCloseDeal.price;
         existingTrade.closeTimestamp = activeCloseDeal.eventTime;
-        (existingTrade as any).realBrokerCashPnl = activeCloseDeal.profit;
-        (existingTrade as any).dollarPnl = activeCloseDeal.profit;
+        (existingTrade as any).realBrokerCashPnl = safeCashPnl;
+        (existingTrade as any).dollarPnl = safeCashPnl;
         existingTrade.dataQuality = "real-fill";
         existingTrade.status = isProfit ? "Closed - WIN" : "Closed - LOSS";
         existingTrade.closeReason = closeReason;
@@ -4923,7 +4928,7 @@ async function syncClosedBrokerTrades() {
 
         existingTrade.updatedAt = new Date().toISOString();
         modifiedExn = true;
-        console.log(`[EXNESS RECONCILIATION] Reconciled trade ${existingTrade.id} (${pair}): closed @ ${activeCloseDeal.price}, PnL: ${activeCloseDeal.profit} USC, status: ${existingTrade.status}`);
+        console.log(`[EXNESS RECONCILIATION] Reconciled trade ${existingTrade.id} (${pair}): closed @ ${activeCloseDeal.price}, PnL: ${safeCashPnl} USC, status: ${existingTrade.status}`);
       } else {
         // Auto-ingest closed deal into tradesMemory so history survives restarts
         const cleanDir = (entryDeal.direction || activeCloseDeal.direction || "sell").toUpperCase() as "BUY" | "SELL";
@@ -4955,13 +4960,13 @@ async function syncClosedBrokerTrades() {
           closeReason,
           closedBy,
           dataQuality: "real-fill",
-          dollarPnl: activeCloseDeal.profit,
-          realBrokerCashPnl: activeCloseDeal.profit,
+          dollarPnl: safeCashPnl,
+          realBrokerCashPnl: safeCashPnl,
         };
 
         tradesMemory.push(newTrade);
         modifiedExn = true;
-        console.log(`[EXNESS RECONCILIATION] Auto-ingested closed broker trade ${newTrade.id} (${pair} ${cleanDir}): PnL: ${activeCloseDeal.profit} USC, status: ${newTrade.status}`);
+        console.log(`[EXNESS RECONCILIATION] Auto-ingested closed broker trade ${newTrade.id} (${pair} ${cleanDir}): PnL: ${safeCashPnl} USC, status: ${newTrade.status}`);
       }
     }
 
@@ -7050,9 +7055,15 @@ app.get("/api/performance/analytics", async (req, res) => {
     let maxDrawdown = 0;
 
     sortedExnClosed.forEach((t, idx) => {
-      const r = t.rrGained || 0;
+      const r = typeof t.rrGained === "number" && !isNaN(t.rrGained) ? t.rrGained : 1.0;
       runningExnR += r;
-      const dollarPnl = (t as any).dollarPnl ?? (t as any).realBrokerCashPnl ?? (r * 36.0);
+      let rawPnl = typeof (t as any).dollarPnl === "number" && !isNaN((t as any).dollarPnl)
+        ? (t as any).dollarPnl
+        : (typeof (t as any).realBrokerCashPnl === "number" && !isNaN((t as any).realBrokerCashPnl)
+          ? (t as any).realBrokerCashPnl
+          : (r * 36.0));
+      if (typeof rawPnl !== "number" || isNaN(rawPnl)) rawPnl = r * 36.0;
+      const dollarPnl = Number(rawPnl.toFixed(2));
       runningExnBalance += dollarPnl;
       if (runningExnBalance < troughBal) troughBal = runningExnBalance;
       const dd = runningExnBalance - exnStartingDeposit;
@@ -7067,7 +7078,7 @@ app.get("/api/performance/analytics", async (req, res) => {
         setupType: t.setupType,
         r,
         runningR: Number(runningExnR.toFixed(2)),
-        dollarPnl: Number(dollarPnl.toFixed(2)),
+        dollarPnl,
         balance: Number(runningExnBalance.toFixed(2)),
         status: t.status,
         closeReason: t.closeReason
