@@ -4223,13 +4223,15 @@ async function hydrateMemoryFromDatabase() {
     const TODAY_START_MS = new Date("2026-10-14T00:00:00Z").getTime();
     tradesMemory = (dbTrades || [])
       .map((t: any) => ({ ...t, _id: undefined, __v: undefined }))
-      .filter((t: any) => t.id && !String(t.id).startsWith("vtrade_seed") && INSTITUTIONAL_CORE_PAIRS.includes(t.pair) && new Date(t.timestamp).getTime() >= TODAY_START_MS);
+      .filter((t: any) => t.id && !String(t.id).startsWith("vtrade_seed") && INSTITUTIONAL_CORE_PAIRS.includes(t.pair) && new Date(t.timestamp).getTime() >= TODAY_START_MS)
+      .filter((t: any) => !(String(t.id).startsWith("vtrade_exn_8") && (t.rrGained === null || t.rrGained === undefined)));
     signalsMemory = (dbSignals || [])
       .map((s: any) => ({ ...s, _id: undefined, __v: undefined }))
       .filter((s: any) => s.id && INSTITUTIONAL_CORE_PAIRS.includes(s.pair) && new Date(s.timestamp).getTime() >= TODAY_START_MS);
 
     // Delete legacy pre-today trades permanently from MongoDB
     Trade.deleteMany({ timestamp: { $lt: "2026-10-14T00:00:00Z" } }).catch(() => {});
+    Trade.deleteMany({ id: { $regex: "^vtrade_exn_8" }, rrGained: null }).catch(() => {});
     Signal.deleteMany({ timestamp: { $lt: "2026-10-14T00:00:00Z" } }).catch(() => {});
     const dbShadows = await ShadowPositionModel.find().sort({ openedAt: 1 }).lean();
     shadowPositionsMemory = (dbShadows || []).map((sp: any) => ({ ...sp, _id: undefined, __v: undefined })).filter((sp: any) => sp.id);
@@ -4417,6 +4419,7 @@ function loadTrades(): VirtualTrade[] {
   const TODAY_START_MS = new Date("2026-10-14T00:00:00Z").getTime();
   const current = tradesMemory.filter((t: any) => 
     !String(t.id || "").startsWith("vtrade_seed") && 
+    !(String(t.id || "").startsWith("vtrade_exn_8") && (t.rrGained === null || t.rrGained === undefined)) &&
     INSTITUTIONAL_CORE_PAIRS.includes(t.pair) &&
     new Date(t.timestamp).getTime() >= TODAY_START_MS
   );
@@ -4432,6 +4435,7 @@ function saveTrades(trades: VirtualTrade[]) {
   const TODAY_START_MS = new Date("2026-10-14T00:00:00Z").getTime();
   tradesMemory = trades.filter((t: any) => 
     !String(t.id || "").startsWith("vtrade_seed") && 
+    !(String(t.id || "").startsWith("vtrade_exn_8") && (t.rrGained === null || t.rrGained === undefined)) &&
     INSTITUTIONAL_CORE_PAIRS.includes(t.pair) &&
     new Date(t.timestamp).getTime() >= TODAY_START_MS
   );
@@ -4704,12 +4708,13 @@ let lastAutoScannerStatus = {
 };
 
 async function syncClosedBrokerTrades() {
-  // 1. Exness Closed Deals Ingestion & Precision Reconciliation
+  // 1. Exness Closed Deals Ingestion & Precision Reconciliation (deal_type: close only)
   try {
-    const deals = await exnessAdapter.getDealsHistory(100);
+    const deals = await exnessAdapter.getDealsHistory({ limit: 100, dealType: "close" });
     let modifiedExn = false;
 
     for (const deal of deals) {
+      if (deal.type && deal.type !== "close") continue;
       const pair = EXNESS_TO_APEX_MAP[deal.instrument] || deal.instrument;
 
       // Find if this deal matches an existing trade in memory
@@ -4925,8 +4930,10 @@ async function runBackgroundCycle() {
     // 0. Auto-sync any closed broker trades from Capital.com
     await syncClosedBrokerTrades();
 
-    // 0B. ACTIVE BROKER POSITION WATCHER & FORCE-CLOSE SNIPER
+    // 0B. ACTIVE BROKER POSITION WATCHER (PURE SET-AND-FORGET)
     // 1. Exness Active Positions (Primary Broker)
+    // Institutional Set-and-Forget: Structural Stop Loss and Take Profit are attached at order entry.
+    // The engine does not prematurely choke stops or trail early, allowing full statistical expectancy to play out.
     try {
       const exnSnap = await exnessAdapter.getSnapshot();
       for (const pos of exnSnap.positions) {
@@ -4934,105 +4941,7 @@ async function runBackgroundCycle() {
           const pair = EXNESS_TO_APEX_MAP[pos.instrument] || pos.instrument;
           const live = await getLivePrice(pair);
           if (!live) continue;
-
-          const isSell = pos.direction === "sell";
-          const entryPrice = pos.openPrice;
-          const profitTarget = pos.takeProfitPrice;
-          const stopLoss = pos.stopLossPrice;
-          const slDist = stopLoss ? Math.abs(entryPrice - stopLoss) : 0.01;
-
-          // CHECK 1: FORCE-CLOSE TAKE PROFIT
-          const hitTp = isSell ? (live.bid <= (profitTarget || 0) && (profitTarget || 0) > 0) : (live.bid >= (profitTarget || 0) && (profitTarget || 0) > 0);
-          if (hitTp) {
-            console.log(`[EXNESS TP SNIPER] 🔥 Market price (${live.bid}) touched Take Profit target (${profitTarget}) on ${pair} ${pos.direction}! Force closing position ${pos.positionId} at market!`);
-            try {
-              tradeEventLogger.recordPendingClose(pos.positionId, "BOT_RULE:FORCE_CLOSE_TP_SNIPER", "Take Profit touched on bid/ask");
-            } catch {}
-            let closeOk = false;
-            try {
-              closeOk = await exnessAdapter.closePosition(pos.positionId);
-            } catch (closeErr: any) {
-              console.error(`[EXNESS TP SNIPER] Failed to close position ${pos.positionId} at market:`, closeErr.message);
-            }
-            if (!closeOk) {
-              try {
-                tradeEventLogger.clearPendingClose(pos.positionId);
-              } catch {}
-            }
-            continue;
-          }
-
-          // CHECK 2: TIERED PROFIT DEFENSE (BE at 0.75R, trail at 1.25R)
-          if (slDist > 0 && stopLoss) {
-            const currentGainDist = isSell ? entryPrice - live.ask : live.bid - entryPrice;
-            const currentR = currentGainDist / slDist;
-
-            // Tier 1: At 0.75R profit -> Lock stop to Breakeven (entryPrice)
-            if (currentR >= 0.75 && currentR < 1.25) {
-              const needsBe = isSell ? stopLoss > entryPrice : stopLoss < entryPrice;
-              if (needsBe) {
-                console.log(`[EXNESS PROFIT DEFENSE] 🛡️ Trade on ${pair} reached +${currentR.toFixed(2)}R profit. Locking stop to Breakeven (${entryPrice}) on Exness...`);
-                let stopOk = false;
-                try {
-                  stopOk = await exnessAdapter.updatePositionStop({
-                    positionId: pos.positionId,
-                    sltpOrderId: pos.sltpOrderId,
-                    stopLossPrice: entryPrice,
-                    takeProfitPrice: profitTarget,
-                    instrument: pos.instrument
-                  });
-                } catch (stopErr: any) {
-                  console.error(`[EXNESS PROFIT DEFENSE] Failed to lock stop to Breakeven for ${pos.positionId}:`, stopErr.message);
-                }
-                try {
-                  tradeEventLogger.logStopAmendment({
-                    tradeIdOrRef: pos.positionId,
-                    oldSl: stopLoss,
-                    newSl: entryPrice,
-                    oldTp: profitTarget,
-                    newTp: profitTarget,
-                    reason: "Locking stop to Breakeven (+0.75R profit reached)",
-                    amendedByRule: "BOT_RULE:PROFIT_DEFENSE_0.75R",
-                    brokerAck: stopOk,
-                  });
-                } catch {}
-              }
-            }
-            // Tier 2: At 1.25R+ profit -> Trail stop to +0.50R guaranteed profit
-            else if (currentR >= 1.25) {
-              const lockedProfitLevel = isSell ? entryPrice - 0.5 * slDist : entryPrice + 0.5 * slDist;
-              const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
-              const safeLockedLevel = Number(lockedProfitLevel.toFixed(decDigits));
-              const needsTrail = isSell ? stopLoss > safeLockedLevel : stopLoss < safeLockedLevel;
-              if (needsTrail) {
-                console.log(`[EXNESS PROFIT DEFENSE] 🚀 Trade on ${pair} reached +${currentR.toFixed(2)}R runner. Trailing stop to +0.50R profit (${safeLockedLevel}) on Exness...`);
-                let stopOk = false;
-                try {
-                  stopOk = await exnessAdapter.updatePositionStop({
-                    positionId: pos.positionId,
-                    sltpOrderId: pos.sltpOrderId,
-                    stopLossPrice: safeLockedLevel,
-                    takeProfitPrice: profitTarget,
-                    instrument: pos.instrument
-                  });
-                } catch (stopErr: any) {
-                  console.error(`[EXNESS PROFIT DEFENSE] Failed to trail stop for ${pos.positionId}:`, stopErr.message);
-                }
-                try {
-                  tradeEventLogger.logStopAmendment({
-                    tradeIdOrRef: pos.positionId,
-                    oldSl: stopLoss,
-                    newSl: safeLockedLevel,
-                    oldTp: profitTarget,
-                    newTp: profitTarget,
-                    reason: "Trailing stop to +0.50R profit (+1.25R runner)",
-                    amendedByRule: "BOT_RULE:PROFIT_DEFENSE_1.25R_TRAIL",
-                    brokerAck: stopOk,
-                  });
-                } catch {}
-              }
-            }
-          }
+          // Passive monitoring: Exness natively executes SL and TP limit orders on the matching engine.
         } catch (posErr: any) {
           console.error(`[EXNESS WATCHER] Error processing position ${pos.positionId}:`, posErr.message);
         }
@@ -5060,8 +4969,7 @@ async function runBackgroundCycle() {
         const stopLoss = deal.stopLevel;
         const slDist = stopLoss ? Math.abs(entryPrice - stopLoss) : 0.01;
 
-        // RESTORE MISSING TP GUARD (Permanent Fix):
-        // If Capital.com deal has NO Take Profit attached, restore it on the broker immediately!
+        // Ensure broker safety TP is attached if missing
         if (!profitTarget || profitTarget <= 0) {
           const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
           const defaultTargetDist = slDist > 0 ? slDist * 1.5 : (pair.includes("XAG") ? 0.8 : pair.includes("XAU") ? 15.0 : 0.0020);
@@ -5069,43 +4977,7 @@ async function runBackgroundCycle() {
           console.log(`[BROKER TP RESTORER] 🛡️ Found open trade on ${pair} with NO TAKE PROFIT! Restoring TP to ${profitTarget} on Capital.com...`);
           await updateCapitalPositionStop(deal.dealId, stopLoss || entryPrice, profitTarget);
         }
-
-        // CHECK 1: FORCE-CLOSE TAKE PROFIT
-        // If candlestick touched or went beyond TP target level on the chart:
-        const hitTp = isSell ? (live.bid <= profitTarget && profitTarget > 0) : (live.bid >= profitTarget && profitTarget > 0);
-        if (hitTp) {
-          console.log(`[FORCE CLOSE TP SNIPER] 🔥 Market price (${live.bid}) touched Take Profit target (${profitTarget}) on ${pair} ${deal.direction}! Force closing deal ${deal.dealId} at market immediately!`);
-          await closeCapitalPosition(deal.dealId);
-          continue;
-        }
-
-        // CHECK 2: TIERED PROFIT DEFENSE (Never turn an 80% move into a full loss)
-        // Tier 1: If profit reaches 0.75R (75% to target), lock stop loss immediately to Breakeven!
-        // Tier 2: If profit reaches 1.25R+, trail stop to +0.50R in locked guaranteed profit!
-        if (slDist > 0 && stopLoss) {
-          const currentGainDist = isSell ? entryPrice - live.ask : live.bid - entryPrice;
-          const currentR = currentGainDist / slDist;
-
-          // Tier 1: At 0.75R profit -> Lock stop to Breakeven (entryPrice)
-          if (currentR >= 0.75 && currentR < 1.25) {
-            const needsBe = isSell ? stopLoss > entryPrice : stopLoss < entryPrice;
-            if (needsBe) {
-              console.log(`[PROFIT DEFENSE] 🛡️ Trade on ${pair} reached +${currentR.toFixed(2)}R profit (75%+ to target). Locking stop to Breakeven (${entryPrice}) on Capital.com...`);
-              await updateCapitalPositionStop(deal.dealId, entryPrice, profitTarget);
-            }
-          }
-          // Tier 2: At 1.25R+ profit -> Trail stop to +0.50R guaranteed profit
-          else if (currentR >= 1.25) {
-            const lockedProfitLevel = isSell ? entryPrice - 0.5 * slDist : entryPrice + 0.5 * slDist;
-            const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
-            const safeLockedLevel = Number(lockedProfitLevel.toFixed(decDigits));
-            const needsTrail = isSell ? stopLoss > safeLockedLevel : stopLoss < safeLockedLevel;
-            if (needsTrail) {
-              console.log(`[PROFIT DEFENSE] 🚀 Trade on ${pair} reached +${currentR.toFixed(2)}R runner. Trailing stop to +0.50R profit (${safeLockedLevel}) on Capital.com...`);
-              await updateCapitalPositionStop(deal.dealId, safeLockedLevel, profitTarget);
-            }
-          }
-        }
+        // Passive monitoring: Capital.com natively executes SL and TP orders.
       }
     } catch (err) {
       console.error("[BROKER WATCHER] Error running active position watcher:", err);
