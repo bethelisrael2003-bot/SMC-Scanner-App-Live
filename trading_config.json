@@ -4,15 +4,15 @@
   "accountType": "cent",
   "isDemo": false,
   "accountCurrency": "USC",
-  "depositAmountUsd": 10.0,
-  "depositAmountCents": 1000.0,
-  "riskPerTradeUsd": 0.30,
-  "targetRiskCents": 30.0,
+  "depositAmountUsd": 12.0,
+  "depositAmountCents": 1200.0,
+  "riskPerTradeUsd": 0.36,
+  "targetRiskCents": 36.0,
   "riskPercent": 3.0,
   "disableCapitalSync": true,
   "purgeHistoricalDemoLogs": true,
   "resetTradeStatsToZero": true,
   "liveTradingStartTimestamp": "2026-12-01T00:00:00Z",
   "autoTradingEnabled": true,
-  "comment": "Exness Real Standard Cent Account Configuration ($10.00 USD / 1,000 USC). Flat 3% risk parity (30 cents / $0.30 USD per trade) across EUR/USD, GBP/JPY, Gold, and Silver."
+  "comment": "Exness Real Standard Cent Account Configuration ($12.00 USD / 1,200 USC). Flat 3% risk parity (36 cents / $0.36 USD per trade) across EUR/USD, GBP/JPY, Gold, and Silver."
 }

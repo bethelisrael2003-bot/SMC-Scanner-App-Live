@@ -228,7 +228,7 @@ export function getTradingConfig(): TradingConfig {
     : (fileConfig.isDemo !== undefined ? Boolean(fileConfig.isDemo) : (fileConfig.tradingMode === "real" ? false : true));
 
   const accountType = (process.env.EXN_ACCOUNT_TYPE as any) || fileConfig.accountType || "cent";
-  const defaultRisk = accountType === "cent" ? 0.30 : 25.0;
+  const defaultRisk = accountType === "cent" ? 0.36 : 25.0;
 
   return {
     tradingMode: (process.env.TRADING_MODE as any) || fileConfig.tradingMode || (isDemo ? "demo" : "real"),
