@@ -847,9 +847,19 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       const tradeDate = (t.closeTimestamp || t.timestamp || "").slice(0, 10);
       return t.pair === trade.pair && tradeDate === todayStr;
     });
-    if (todayTradesOnPair.length >= 1) {
-      console.log(`[EXNESS DEMO] Blocked: Daily frequency cap reached on ${trade.pair} (${todayTradesOnPair.length}/1 trade today).`);
-      return { success: false, reason: "Daily frequency cap: Max 1 trade per pair per day" };
+
+    let brokerDealsToday = 0;
+    try {
+      const startOfDayIso = new Date(`${todayStr}T00:00:00.000Z`).toISOString();
+      const brokerDeals = await exnessAdapter.getDealsHistory({ limit: 100, from: startOfDayIso }).catch(() => []);
+      const cleanInst = APEX_TO_EXNESS_MAP[trade.pair] || trade.pair.replace("/", "");
+      brokerDealsToday = brokerDeals.filter((d: any) => d.instrument === cleanInst || d.instrument === `${cleanInst}c`).length;
+    } catch {}
+
+    const totalPairTradesToday = Math.max(todayTradesOnPair.length, brokerDealsToday);
+    if (totalPairTradesToday >= 1) {
+      console.log(`[EXNESS DEMO] Blocked: Daily frequency cap reached on ${trade.pair} (${totalPairTradesToday}/1 trade today).`);
+      return { success: false, reason: `Daily frequency cap: Max 1 trade per pair per day (already executed ${totalPairTradesToday} trade today)` };
     }
 
     // ── GUARD 2: Post-Loss 2-Hour Lockout & Cooldown Guard ─────────────
@@ -860,6 +870,24 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       console.log(`[EXNESS DEMO] Blocked: ${trade.pair} in entry cooldown (${minsLeft}m remaining).`);
       return { success: false, reason: `Entry cooldown active (${minsLeft}m remaining)` };
     }
+
+    // Check broker closed deals directly for post-close / post-loss lockout
+    try {
+      const cleanInst = APEX_TO_EXNESS_MAP[trade.pair] || trade.pair.replace("/", "");
+      const brokerDeals = await exnessAdapter.getDealsHistory({ limit: 20 }).catch(() => []);
+      const pairDeals = brokerDeals.filter((d: any) => d.instrument === cleanInst || d.instrument === `${cleanInst}c`);
+      if (pairDeals.length > 0) {
+        const latestDeal = pairDeals.sort((a: any, b: any) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime())[0];
+        const timeSinceDeal = Date.now() - new Date(latestDeal.eventTime).getTime();
+        const isLoss = (latestDeal.profit || 0) < 0;
+        const requiredCooldown = isLoss ? 120 * 60 * 1000 : 30 * 60 * 1000;
+        if (timeSinceDeal < requiredCooldown) {
+          const minsLeft = Math.ceil((requiredCooldown - timeSinceDeal) / (60 * 1000));
+          console.log(`[EXNESS EXECUTION] 🛡️ Blocked: ${trade.pair} had a broker deal ${Math.round(timeSinceDeal / 60000)}m ago (${isLoss ? "LOSS, 2h lockout" : "WIN, 30m cooldown"}). ${minsLeft}m remaining.`);
+          return { success: false, reason: `Broker post-${isLoss ? "loss 2h" : "close 30m"} cooldown active (${minsLeft}m remaining)` };
+        }
+      }
+    } catch {}
 
     const allPairTrades = loadTrades().filter((t: any) => t.pair === trade.pair && t.status && t.status.startsWith("Closed"));
     const lastClosedTrade = allPairTrades.sort((a: any, b: any) => {
@@ -4523,7 +4551,18 @@ const INSTITUTIONAL_CORE_PAIRS = ["EUR/USD", "GBP/JPY", "XAG/USD", "XAU/USD"];
 
 const LIVE_ENTERED_TRADES: VirtualTrade[] = [];
 
+const TRADES_FILE_PATH = path.join(process.cwd(), "trades.json");
+
 function loadTrades(): VirtualTrade[] {
+  if (tradesMemory.length === 0 && fs.existsSync(TRADES_FILE_PATH)) {
+    try {
+      const fileData = fs.readFileSync(TRADES_FILE_PATH, "utf-8");
+      const parsed = JSON.parse(fileData);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        tradesMemory = parsed;
+      }
+    } catch {}
+  }
   return tradesMemory.filter((t: any) => 
     !String(t.id || "").startsWith("vtrade_seed") && 
     !(String(t.id || "").startsWith("vtrade_exn_8") && (t.rrGained === null || t.rrGained === undefined)) &&
@@ -4537,6 +4576,9 @@ function saveTrades(trades: VirtualTrade[]) {
     !(String(t.id || "").startsWith("vtrade_exn_8") && (t.rrGained === null || t.rrGained === undefined)) &&
     INSTITUTIONAL_CORE_PAIRS.includes(t.pair)
   );
+  try {
+    fs.writeFileSync(TRADES_FILE_PATH, JSON.stringify(tradesMemory, null, 2), "utf-8");
+  } catch {}
   if (isDbReady()) {
     (async () => {
       try {
