@@ -4704,17 +4704,83 @@ let lastAutoScannerStatus = {
 };
 
 async function syncClosedBrokerTrades() {
-  // 1. Exness Closed Deals Ingestion
+  // 1. Exness Closed Deals Ingestion & Precision Reconciliation
   try {
-    const deals = await exnessAdapter.getDealsHistory(50);
-    let addedExn = false;
+    const deals = await exnessAdapter.getDealsHistory(100);
+    let modifiedExn = false;
+
     for (const deal of deals) {
       const pair = EXNESS_TO_APEX_MAP[deal.instrument] || deal.instrument;
-      const alreadyIn = tradesMemory.some((t: any) => 
-        t.dealReference === deal.dealId || t.dealReference === deal.positionId || String(t.id).includes(deal.dealId)
+
+      // Find if this deal matches an existing trade in memory
+      const existingTrade = tradesMemory.find((t: any) => 
+        t.dealReference === deal.dealId || 
+        t.dealReference === deal.positionId || 
+        String(t.id).includes(deal.dealId) ||
+        String(t.id).includes(deal.positionId)
       );
 
-      if (!alreadyIn && deal.price > 0) {
+      if (existingTrade) {
+        // Reconcile and upgrade trades that were closed under software estimation
+        if (existingTrade.dataQuality === "estimated" && deal.price > 0) {
+          const oldEstimatedPrice = existingTrade.closePrice;
+          const oldEstimatedR = existingTrade.rrGained;
+
+          // Preserve old estimated values for immutable auditability
+          (existingTrade as any).estimatedClosePrice = oldEstimatedPrice;
+          (existingTrade as any).estimatedRrGained = oldEstimatedR;
+
+          // Attach real broker fills and cash accounting
+          existingTrade.closePrice = deal.price;
+          existingTrade.closeTimestamp = deal.eventTime;
+          (existingTrade as any).realBrokerCashPnl = deal.profit;
+          (existingTrade as any).dollarPnl = deal.profit;
+          existingTrade.dataQuality = "real-fill";
+
+          // Calculate exact raw and clamped R based on entry and stop distance
+          const slDist = Math.abs(existingTrade.entryPrice - (existingTrade.initialSl || existingTrade.sl || existingTrade.entryPrice));
+          if (slDist > 0) {
+            const rawR = existingTrade.direction === "BUY"
+              ? (deal.price - existingTrade.entryPrice) / slDist
+              : (existingTrade.entryPrice - deal.price) / slDist;
+            existingTrade.rawR = Number(rawR.toFixed(4));
+            existingTrade.rrGained = Number(rawR.toFixed(2));
+            existingTrade.status = rawR >= 0 ? "Closed - WIN" : "Closed - LOSS";
+          }
+
+          // Authoritative close reason from broker deal comment / reason
+          const comment = (deal.comment || "").toLowerCase();
+          const reason = (deal.reason || "").toLowerCase();
+          if (comment.includes("tp") || reason.includes("tp") || comment.includes("take_profit") || reason.includes("take_profit")) {
+            existingTrade.closeReason = "TP1";
+            existingTrade.closedBy = "BROKER_EXECUTION:TP";
+          } else if (comment.includes("sl") || reason.includes("sl") || comment.includes("stop_loss") || reason.includes("stop_loss")) {
+            const isBe = existingTrade.breakevenTriggered || Math.abs((existingTrade.sl || existingTrade.entryPrice) - existingTrade.entryPrice) < 0.0005;
+            existingTrade.closeReason = isBe ? "BE" : "SL";
+            existingTrade.closedBy = isBe ? "BROKER_EXECUTION:BE" : "BROKER_EXECUTION:SL";
+          }
+
+          existingTrade.updatedAt = new Date().toISOString();
+          modifiedExn = true;
+          console.log(`[EXNESS RECONCILIATION] Reconciled trade ${existingTrade.id} (${pair}): estimated ${oldEstimatedPrice} -> real fill ${deal.price}, cash PnL $${deal.profit}, quality=real-fill`);
+
+          try {
+            tradeEventLogger.logTradeClose({
+              tradeIdOrRef: existingTrade.dealReference || existingTrade.id,
+              exitFillPrice: deal.price,
+              bidAtClose: existingTrade.bidAtClose || deal.price,
+              askAtClose: existingTrade.askAtClose || deal.price,
+              brokerCashPnl: deal.profit,
+              rawR: existingTrade.rawR || existingTrade.rrGained,
+              clampedR: existingTrade.rrGained,
+              closedBy: existingTrade.closedBy || "BROKER_EXECUTION:UNKNOWN",
+              closeReasonTag: existingTrade.closeReason || "SL",
+              dataQuality: "real-fill",
+              timestamp: deal.eventTime,
+            });
+          } catch {}
+        }
+      } else if (deal.price > 0) {
         const isWin = deal.profit > 0;
         const status: "Closed - WIN" | "Closed - LOSS" = isWin ? "Closed - WIN" : "Closed - LOSS";
         const rVal = isWin ? Math.max(0.5, deal.profit / 25.0) : Math.min(-0.25, deal.profit / 25.0);
@@ -4740,14 +4806,17 @@ async function syncClosedBrokerTrades() {
           closeTimestamp: deal.eventTime,
           closeReason: isWin ? "TP1" : "SL",
           dealReference: deal.dealId,
-          broker: "exness"
+          broker: "exness",
+          dataQuality: "real-fill",
+          realBrokerCashPnl: deal.profit,
+          dollarPnl: deal.profit,
         };
         tradesMemory.push(newTrade);
-        addedExn = true;
+        modifiedExn = true;
         console.log(`[EXNESS AUTO-SYNC] Ingested closed deal from Exness: ${pair} ${deal.direction} -> ${newTrade.status} (${rVal}R, profit $${deal.profit})`);
       }
     }
-    if (addedExn) {
+    if (modifiedExn) {
       saveTrades(tradesMemory);
     }
   } catch (err) {
@@ -7243,6 +7312,53 @@ app.get("/api/news", async (req, res) => {
   res.json(news);
 });
 
+// Admin-protected trade event history query (audit & execution telemetry)
+app.get("/api/trade-events", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const limit = req.query.limit ? Math.max(1, Math.min(1000, Number(req.query.limit))) : 100;
+    const sinceStr = req.query.since ? String(req.query.since) : undefined;
+    const sinceMs = sinceStr ? new Date(sinceStr).getTime() : 0;
+
+    let events = tradeEventLogger.getAllTradeEvents();
+
+    if (sinceMs > 0 && !isNaN(sinceMs)) {
+      events = events.filter((e) => {
+        const timeStr = e.close?.timestamp || e.open?.timestamp;
+        return timeStr ? new Date(timeStr).getTime() >= sinceMs : true;
+      });
+    }
+
+    // Sort descending by timestamp (newest first)
+    events.sort((a, b) => {
+      const timeA = new Date(a.close?.timestamp || a.open?.timestamp || 0).getTime();
+      const timeB = new Date(b.close?.timestamp || b.open?.timestamp || 0).getTime();
+      return timeB - timeA;
+    });
+
+    const paginated = events.slice(0, limit);
+    res.json({
+      total: events.length,
+      returned: paginated.length,
+      limit,
+      since: sinceStr || null,
+      events: paginated,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to retrieve trade events" });
+  }
+});
+
+
+app.post("/api/admin/reconcile-deals", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    await syncClosedBrokerTrades();
+    res.json({ success: true, message: "Exness deals history reconciliation complete.", totalTrades: tradesMemory.length });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Reconciliation failed" });
+  }
+});
 
 app.post("/api/admin/cleanup", async (req, res) => {
   if (!requireAdmin(req, res)) return;

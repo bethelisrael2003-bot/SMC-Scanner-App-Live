@@ -1334,14 +1334,46 @@ export class ExnessBrokerAdapter {
 
   /**
    * Fetches historical closed deals for reconciliation.
+   * Parameter query rules strictly conform to Exness OpenAPI specification:
+   * 1. 'from' (ISO 8601 UTC) is required when 'cursor' is not provided.
+   * 2. Limit must be between 1 and 200 (clamped).
+   * 3. Signed path in EXN-DATA must strictly match transmitted URL query encoding.
    */
-  public async getDealsHistory(limit = 50): Promise<ExnessDeal[]> {
+  public async getDealsHistory(
+    optionsOrLimit: number | { limit?: number; from?: string; to?: string; dealType?: string } = 50
+  ): Promise<ExnessDeal[]> {
+    const limit = typeof optionsOrLimit === "number"
+      ? Math.min(200, Math.max(1, optionsOrLimit))
+      : Math.min(200, Math.max(1, optionsOrLimit.limit || 50));
+
     if (this.isSimulationMode) {
       return [...this.simDeals].slice(-limit);
     }
 
+    // Exness requires 'from' in UTC (ISO 8601) when cursor is not provided.
+    // Default to 14 days ago to capture all recent trades.
+    const defaultFrom = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+    const fromStr = typeof optionsOrLimit === "object" && optionsOrLimit.from
+      ? optionsOrLimit.from
+      : defaultFrom;
+
     const accessPoint = await this.resolveAccessPoint();
-    const pathWithQuery = `/v1/history/accounts/${this.config.accountId}/deals?limit=${limit}`;
+
+    // Query parameters must be strictly percent-encoded so that the signed path
+    // in EXN-DATA matches the transmitted HTTP request path byte-for-byte.
+    const queryParts = [
+      `from=${encodeURIComponent(fromStr)}`,
+      `limit=${limit}`,
+    ];
+
+    if (typeof optionsOrLimit === "object" && optionsOrLimit.to) {
+      queryParts.push(`to=${encodeURIComponent(optionsOrLimit.to)}`);
+    }
+    if (typeof optionsOrLimit === "object" && optionsOrLimit.dealType) {
+      queryParts.push(`deal_type=${encodeURIComponent(optionsOrLimit.dealType)}`);
+    }
+
+    const pathWithQuery = `/v1/history/accounts/${this.config.accountId}/deals?${queryParts.join("&")}`;
 
     const headers = generateSignedHeaders({
       apiKey: this.config.apiKey,
@@ -1361,20 +1393,24 @@ export class ExnessBrokerAdapter {
       throw new Error(`Exness deals history retrieval failed: HTTP ${res.status} - ${errText}`);
     }
 
-    const data = (await res.json()) as { deals?: any[] };
-    const rawDeals = data.deals || [];
+    const data = (await res.json()) as any;
+    const rawDeals = Array.isArray(data.items)
+      ? data.items
+      : Array.isArray(data.deals)
+      ? data.deals
+      : [];
 
     return rawDeals.map((d: any) => ({
-      dealId: String(d.deal?.deal_id || d.deal_id),
-      positionId: String(d.deal?.position_id || d.position_id),
-      instrument: d.deal?.instrument || d.instrument,
-      direction: d.deal?.direction || d.direction,
-      volume: parseFloat(d.deal?.volume || d.volume || "0"),
-      price: parseFloat(d.deal?.price || d.price || "0"),
-      profit: parseFloat(d.deal?.profit || d.profit || "0"),
-      commission: parseFloat(d.deal?.commission || d.commission || "0"),
-      swap: parseFloat(d.deal?.swap || d.swap || "0"),
-      eventTime: d.event_time || new Date().toISOString(),
+      dealId: String(d.deal?.deal_id || d.deal_id || d.id || ""),
+      positionId: String(d.deal?.position_id || d.position_id || ""),
+      instrument: d.deal?.instrument || d.instrument || "",
+      direction: ((d.deal?.direction || d.direction || d.deal?.side || d.side || "buy") as string).toLowerCase() as "buy" | "sell",
+      volume: parseFloat(String(d.deal?.volume || d.volume || "0")),
+      price: parseFloat(String(d.deal?.price || d.price || "0")),
+      profit: parseFloat(String(d.deal?.profit || d.profit || "0")),
+      commission: parseFloat(String(d.deal?.commission || d.commission || "0")),
+      swap: parseFloat(String(d.deal?.swap || d.swap || "0")),
+      eventTime: d.event_time || d.deal?.create_time || d.created_at || new Date().toISOString(),
       comment: d.deal?.comment || d.comment || "",
       reason: d.deal?.reason || d.reason || "",
       isSimulated: false,
