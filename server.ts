@@ -200,6 +200,48 @@ const CONFLUENCE_VERSION = "2026-10-18.3-epic-matching-fix";
 // guard blocked all scans), so nothing was discarded.
 const CLEAN_SAMPLE_SINCE = "2026-09-16T18:15:00Z";
 
+// ── Apex Real/Demo Broker Trading Configuration ──
+export interface TradingConfig {
+  tradingMode: "real" | "demo";
+  broker: "exness" | "capital";
+  isDemo: boolean;
+  disableCapitalSync: boolean;
+  purgeHistoricalDemoLogs: boolean;
+  resetTradeStatsToZero: boolean;
+  liveTradingStartTimestamp: string;
+  riskPerTradeUsd: number;
+  autoTradingEnabled: boolean;
+}
+
+export function getTradingConfig(): TradingConfig {
+  let fileConfig: any = {};
+  try {
+    const configPath = path.join(process.cwd(), "trading_config.json");
+    if (fs.existsSync(configPath)) {
+      fileConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    }
+  } catch {}
+
+  const isDemo = process.env.EXN_IS_DEMO !== undefined
+    ? process.env.EXN_IS_DEMO === "true"
+    : (fileConfig.isDemo !== undefined ? Boolean(fileConfig.isDemo) : (fileConfig.tradingMode === "real" ? false : true));
+
+  return {
+    tradingMode: (process.env.TRADING_MODE as any) || fileConfig.tradingMode || (isDemo ? "demo" : "real"),
+    broker: (process.env.PRIMARY_BROKER as any) || fileConfig.broker || "exness",
+    isDemo,
+    disableCapitalSync: fileConfig.disableCapitalSync !== undefined ? Boolean(fileConfig.disableCapitalSync) : true,
+    purgeHistoricalDemoLogs: fileConfig.purgeHistoricalDemoLogs !== undefined ? Boolean(fileConfig.purgeHistoricalDemoLogs) : true,
+    resetTradeStatsToZero: fileConfig.resetTradeStatsToZero !== undefined ? Boolean(fileConfig.resetTradeStatsToZero) : true,
+    liveTradingStartTimestamp: fileConfig.liveTradingStartTimestamp || "2026-12-01T00:00:00Z",
+    riskPerTradeUsd: Number(process.env.RISK_PER_TRADE_USD || fileConfig.riskPerTradeUsd || 25.0),
+    autoTradingEnabled: fileConfig.autoTradingEnabled !== undefined ? Boolean(fileConfig.autoTradingEnabled) : true,
+  };
+}
+
+let activeTradingConfig = getTradingConfig();
+console.log(`[CONFIG] Trading Mode: ${activeTradingConfig.tradingMode.toUpperCase()} | Broker: ${activeTradingConfig.broker.toUpperCase()} | isDemo: ${activeTradingConfig.isDemo} | DisableCapitalSync: ${activeTradingConfig.disableCapitalSync} | PurgeDemoLogs: ${activeTradingConfig.purgeHistoricalDemoLogs}`);
+
 // Capital.com Configuration (Demo API with $11,000 USD Active Account)
 const CAPITAL_API_KEY = process.env.CAPITAL_API_KEY || "e0o59JYjc0VLlQay";
 const CAPITAL_EMAIL = process.env.CAPITAL_EMAIL || "betfintech@gmail.com";
@@ -4216,6 +4258,46 @@ let dbHydrated = false;
 async function hydrateMemoryFromDatabase() {
   if (!isDbReady()) return;
   try {
+    // ── PURGE HISTORICAL DEMO LOGS & RESET TO ZERO FOR REAL TRADING ──
+    if (activeTradingConfig.purgeHistoricalDemoLogs || activeTradingConfig.resetTradeStatsToZero) {
+      console.log("[INIT] 🧹 Real Trading Mode / Reset Active: Purging all historical demo trades and resetting metrics to ZERO...");
+      await Promise.all([
+        Trade.deleteMany({}),
+        Signal.deleteMany({}),
+        InstitutionalTradeModel.deleteMany({}),
+        InstitutionalSignalModel.deleteMany({}),
+        AsianTradeModel.deleteMany({}),
+        AsianSignalModel.deleteMany({}),
+        TrendSweepTradeModel.deleteMany({}),
+        TrendSweepSignalModel.deleteMany({}),
+        AsianFadeTradeModel.deleteMany({}),
+        AsianFadeSignalModel.deleteMany({}),
+        AggressiveTradeModel.deleteMany({}),
+        AggressiveSignalModel.deleteMany({}),
+        PrecisionTradeModel.deleteMany({}),
+        PrecisionSignalModel.deleteMany({}),
+        ShadowPositionModel.deleteMany({}),
+      ]);
+      await tradeEventLogger.clearAllTradeEvents();
+      tradesMemory = [];
+      signalsMemory = [];
+      shadowPositionsMemory = [];
+      classicSignalsMemory = [];
+      precisionSignalsMemory = [];
+      precisionTradesMemory = [];
+      institutionalSignalsMemory = [];
+      institutionalTradesMemory = [];
+      asianSignalsMemory = [];
+      asianTradesMemory = [];
+      trendSweepSignalsMemory = [];
+      trendSweepTradesMemory = [];
+      asianFadeSignalsMemory = [];
+      asianFadeTradesMemory = [];
+      dbHydrated = true;
+      console.log("[INIT] ✅ All historical demo trade logs permanently purged. Database & memory reset to ZERO. Ready for Real Account.");
+      return;
+    }
+
     const [dbTrades, dbSignals] = await Promise.all([
       Trade.find().sort({ timestamp: 1 }).lean(),
       Signal.find().sort({ timestamp: 1 }).lean(),
@@ -4358,97 +4440,33 @@ async function hydrateMemoryFromDatabase() {
 
 const INSTITUTIONAL_CORE_PAIRS = ["EUR/USD", "GBP/JPY", "XAG/USD", "XAU/USD"];
 
-const LIVE_ENTERED_TRADES: VirtualTrade[] = [
-  {
-    id: `vtrade_live_xagusd_20261014`,
-    pair: "XAG/USD",
-    direction: "BUY",
-    grade: "A",
-    setupType: "Trend Sweep (🌊)",
-    timestamp: "2026-10-14T10:47:00.000Z",
-    entryPrice: 58.612,
-    sl: 58.340,
-    tp1: 58.980,
-    tp2: 59.549,
-    tp3: 59.549,
-    initialSl: 58.340,
-    status: "Open",
-    updatedAt: new Date().toISOString(),
-    breakevenTriggered: false,
-    rrGained: 0
-  },
-  {
-    id: `vtrade_live_gbpjpy_20261014`,
-    pair: "GBP/JPY",
-    direction: "SELL",
-    grade: "A",
-    setupType: "Trend Sweep (🌊)",
-    timestamp: "2026-10-14T10:48:00.000Z",
-    entryPrice: 210.170,
-    sl: 210.314,
-    tp1: 209.867,
-    tp2: 209.566,
-    tp3: 209.566,
-    initialSl: 210.314,
-    status: "Open",
-    updatedAt: new Date().toISOString(),
-    breakevenTriggered: false,
-    rrGained: 0
-  },
-  {
-    id: `vtrade_live_eurusd_20261014`,
-    pair: "EUR/USD",
-    direction: "BUY",
-    grade: "A+",
-    setupType: "Asian Breakout (🚀)",
-    timestamp: "2026-10-14T10:48:00.000Z",
-    entryPrice: 1.11933,
-    sl: 1.11844,
-    tp1: 1.12181,
-    tp2: 1.12181,
-    tp3: 1.12181,
-    initialSl: 1.11844,
-    status: "Open",
-    updatedAt: new Date().toISOString(),
-    breakevenTriggered: false,
-    rrGained: 0
-  }
-];
+const LIVE_ENTERED_TRADES: VirtualTrade[] = [];
 
 function loadTrades(): VirtualTrade[] {
-  const TODAY_START_MS = new Date("2026-10-14T00:00:00Z").getTime();
-  const current = tradesMemory.filter((t: any) => 
+  return tradesMemory.filter((t: any) => 
     !String(t.id || "").startsWith("vtrade_seed") && 
     !(String(t.id || "").startsWith("vtrade_exn_8") && (t.rrGained === null || t.rrGained === undefined)) &&
-    INSTITUTIONAL_CORE_PAIRS.includes(t.pair) &&
-    new Date(t.timestamp).getTime() >= TODAY_START_MS
+    INSTITUTIONAL_CORE_PAIRS.includes(t.pair)
   );
-  if (current.length === 0) {
-    tradesMemory = [...LIVE_ENTERED_TRADES];
-    saveTrades(tradesMemory);
-    return tradesMemory;
-  }
-  return current;
 }
 
 function saveTrades(trades: VirtualTrade[]) {
-  const TODAY_START_MS = new Date("2026-10-14T00:00:00Z").getTime();
   tradesMemory = trades.filter((t: any) => 
     !String(t.id || "").startsWith("vtrade_seed") && 
     !(String(t.id || "").startsWith("vtrade_exn_8") && (t.rrGained === null || t.rrGained === undefined)) &&
-    INSTITUTIONAL_CORE_PAIRS.includes(t.pair) &&
-    new Date(t.timestamp).getTime() >= TODAY_START_MS
+    INSTITUTIONAL_CORE_PAIRS.includes(t.pair)
   );
   if (isDbReady()) {
     (async () => {
       try {
-        await Trade.deleteMany({ timestamp: { $lt: "2026-10-14T00:00:00Z" } });
         if (tradesMemory.length > 0) {
-          await Trade.deleteMany({ timestamp: { $gte: "2026-10-14T00:00:00Z" } });
+          await Trade.deleteMany({});
           await Trade.insertMany(tradesMemory, { ordered: false });
+        } else {
+          await Trade.deleteMany({});
         }
-      } catch (err) {
-        console.error("[ERROR] Failed to save virtual trades to MongoDB:", err);
+      } catch (err: any) {
+        console.error("[ERROR] Failed to save trades to MongoDB:", err.message);
       }
     })();
   }
@@ -4785,40 +4803,6 @@ async function syncClosedBrokerTrades() {
             });
           } catch {}
         }
-      } else if (deal.price > 0) {
-        const isWin = deal.profit > 0;
-        const status: "Closed - WIN" | "Closed - LOSS" = isWin ? "Closed - WIN" : "Closed - LOSS";
-        const rVal = isWin ? Math.max(0.5, deal.profit / 25.0) : Math.min(-0.25, deal.profit / 25.0);
-
-        const newTrade: VirtualTrade = {
-          id: `vtrade_exn_${deal.dealId}`,
-          pair,
-          direction: deal.direction.toUpperCase() as "BUY" | "SELL",
-          grade: "A",
-          setupType: "Trend Sweep (🌊)",
-          timestamp: deal.eventTime,
-          entryPrice: deal.price,
-          sl: deal.price,
-          tp1: deal.price,
-          tp2: deal.price,
-          tp3: deal.price,
-          initialSl: deal.price,
-          status,
-          updatedAt: new Date().toISOString(),
-          breakevenTriggered: isWin,
-          rrGained: Number(rVal.toFixed(2)),
-          closePrice: deal.price,
-          closeTimestamp: deal.eventTime,
-          closeReason: isWin ? "TP1" : "SL",
-          dealReference: deal.dealId,
-          broker: "exness",
-          dataQuality: "real-fill",
-          realBrokerCashPnl: deal.profit,
-          dollarPnl: deal.profit,
-        };
-        tradesMemory.push(newTrade);
-        modifiedExn = true;
-        console.log(`[EXNESS AUTO-SYNC] Ingested closed deal from Exness: ${pair} ${deal.direction} -> ${newTrade.status} (${rVal}R, profit $${deal.profit})`);
       }
     }
     if (modifiedExn) {
@@ -4828,7 +4812,10 @@ async function syncClosedBrokerTrades() {
     console.error("[EXNESS AUTO-SYNC] Failed to sync closed deals:", err);
   }
 
-  // 2. Capital.com Closed Positions (Legacy)
+  // 2. Capital.com Closed Positions (Legacy - Skipped when Capital sync is disabled)
+  if (activeTradingConfig.disableCapitalSync) {
+    return;
+  }
   try {
     const headers = await getCapitalHeaders();
     if (!headers) return;
@@ -4950,37 +4937,39 @@ async function runBackgroundCycle() {
       console.error("[EXNESS WATCHER] Error running active position watcher:", err);
     }
 
-    // 2. Legacy Capital.com Open Positions (Preserved until naturally closed)
-    try {
-      const liveBrokerPositions = await getCapitalOpenPositions();
-      for (const pos of liveBrokerPositions) {
-        const deal = pos.position;
-        const market = pos.market;
-        if (!deal || !market) continue;
+    // 2. Legacy Capital.com Open Positions (Preserved until naturally closed - Skipped when Capital is disabled)
+    if (!activeTradingConfig.disableCapitalSync) {
+      try {
+        const liveBrokerPositions = await getCapitalOpenPositions();
+        for (const pos of liveBrokerPositions) {
+          const deal = pos.position;
+          const market = pos.market;
+          if (!deal || !market) continue;
 
-        const epic = market.epic;
-        const pair = market.instrumentName || (epic === "GOLD" ? "XAU/USD" : epic === "SILVER" ? "XAG/USD" : `${epic.slice(0,3)}/${epic.slice(3)}`);
-        const live = await getLivePrice(pair);
-        if (!live) continue;
+          const epic = market.epic;
+          const pair = market.instrumentName || (epic === "GOLD" ? "XAU/USD" : epic === "SILVER" ? "XAG/USD" : `${epic.slice(0,3)}/${epic.slice(3)}`);
+          const live = await getLivePrice(pair);
+          if (!live) continue;
 
-        const isSell = deal.direction === "SELL";
-        const entryPrice = deal.level;
-        let profitTarget = deal.profitLevel;
-        const stopLoss = deal.stopLevel;
-        const slDist = stopLoss ? Math.abs(entryPrice - stopLoss) : 0.01;
+          const isSell = deal.direction === "SELL";
+          const entryPrice = deal.level;
+          let profitTarget = deal.profitLevel;
+          const stopLoss = deal.stopLevel;
+          const slDist = stopLoss ? Math.abs(entryPrice - stopLoss) : 0.01;
 
-        // Ensure broker safety TP is attached if missing
-        if (!profitTarget || profitTarget <= 0) {
-          const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
-          const defaultTargetDist = slDist > 0 ? slDist * 1.5 : (pair.includes("XAG") ? 0.8 : pair.includes("XAU") ? 15.0 : 0.0020);
-          profitTarget = Number((isSell ? entryPrice - defaultTargetDist : entryPrice + defaultTargetDist).toFixed(decDigits));
-          console.log(`[BROKER TP RESTORER] 🛡️ Found open trade on ${pair} with NO TAKE PROFIT! Restoring TP to ${profitTarget} on Capital.com...`);
-          await updateCapitalPositionStop(deal.dealId, stopLoss || entryPrice, profitTarget);
+          // Ensure broker safety TP is attached if missing
+          if (!profitTarget || profitTarget <= 0) {
+            const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
+            const defaultTargetDist = slDist > 0 ? slDist * 1.5 : (pair.includes("XAG") ? 0.8 : pair.includes("XAU") ? 15.0 : 0.0020);
+            profitTarget = Number((isSell ? entryPrice - defaultTargetDist : entryPrice + defaultTargetDist).toFixed(decDigits));
+            console.log(`[BROKER TP RESTORER] 🛡️ Found open trade on ${pair} with NO TAKE PROFIT! Restoring TP to ${profitTarget} on Capital.com...`);
+            await updateCapitalPositionStop(deal.dealId, stopLoss || entryPrice, profitTarget);
+          }
+          // Passive monitoring: Capital.com natively executes SL and TP orders.
         }
-        // Passive monitoring: Capital.com natively executes SL and TP orders.
+      } catch (err) {
+        console.error("[BROKER WATCHER] Error running active position watcher:", err);
       }
-    } catch (err) {
-      console.error("[BROKER WATCHER] Error running active position watcher:", err);
     }
 
     const trades = loadTrades();
@@ -6578,21 +6567,59 @@ app.post("/api/performance/enter", (req, res) => {
   }
 });
 
-// Force Delete/Reset performance trade memory (User-accessible reset)
-app.post("/api/performance/clear", async (req, res) => {
+// Force Delete/Reset performance trade memory (User-accessible reset & Admin Reset)
+app.all(["/api/performance/clear", "/api/admin/reset-trade-logs"], async (req, res) => {
   try {
     tradesMemory = [];
     signalsMemory = [];
+    shadowPositionsMemory = [];
+    classicSignalsMemory = [];
+    precisionSignalsMemory = [];
+    precisionTradesMemory = [];
+    institutionalSignalsMemory = [];
+    institutionalTradesMemory = [];
+    asianSignalsMemory = [];
+    asianTradesMemory = [];
+    trendSweepSignalsMemory = [];
+    trendSweepTradesMemory = [];
+    asianFadeSignalsMemory = [];
+    asianFadeTradesMemory = [];
+    await tradeEventLogger.clearAllTradeEvents();
+
     if (isDbReady()) {
       await Promise.all([
         Trade.deleteMany({}),
-        Signal.deleteMany({})
+        Signal.deleteMany({}),
+        InstitutionalTradeModel.deleteMany({}),
+        InstitutionalSignalModel.deleteMany({}),
+        AsianTradeModel.deleteMany({}),
+        AsianSignalModel.deleteMany({}),
+        TrendSweepTradeModel.deleteMany({}),
+        TrendSweepSignalModel.deleteMany({}),
+        AsianFadeTradeModel.deleteMany({}),
+        AsianFadeSignalModel.deleteMany({}),
+        AggressiveTradeModel.deleteMany({}),
+        AggressiveSignalModel.deleteMany({}),
+        PrecisionTradeModel.deleteMany({}),
+        PrecisionSignalModel.deleteMany({}),
+        ShadowPositionModel.deleteMany({}),
       ]);
     }
-    res.json({ success: true, message: "Performance trade database completely reset to zero." });
-  } catch (err) {
+    console.log("[ADMIN RESET] Performance and trade database completely reset to zero.");
+    res.json({
+      success: true,
+      message: "Trade logs, performance metrics, and broker event history completely reset to ZERO.",
+      stats: {
+        totalTrades: 0,
+        winRate: 0,
+        tradesRemaining: 0,
+        tradingMode: activeTradingConfig.tradingMode,
+        isDemo: activeTradingConfig.isDemo
+      }
+    });
+  } catch (err: any) {
     console.error("[API ERROR] Failed to clear performance metrics:", err);
-    res.status(500).json({ error: "Could not wipe performance trades cache." });
+    res.status(500).json({ error: "Could not wipe performance trades cache: " + err.message });
   }
 });
 
@@ -6603,6 +6630,49 @@ app.get("/api/performance/stats", (req, res) => {
     // Data-quality-flagged trades stay visible in history but are EXCLUDED
     // from win-rate / R statistics (2026-09-11 decision: annotate, don't delete).
     const cleanTrades = trades.filter((t: any) => !t.dataQuality || t.dataQuality === "corrected-sl-floor");
+
+    if (cleanTrades.length === 0) {
+      return res.json({
+        winRate: 0,
+        winLossText: "0.0% (0W / 0L)",
+        totalTrades: 0,
+        totalClosed: 0,
+        totalWins: 0,
+        totalLosses: 0,
+        sequence: [],
+        brokerBreakdown: {
+          primary: "exness",
+          exness: {
+            totalClosed: 0,
+            wins: 0,
+            losses: 0,
+            winRate: 0,
+            status: activeTradingConfig.isDemo ? "Demo" : "Real"
+          },
+          capital: {
+            totalClosed: 0,
+            wins: 0,
+            losses: 0,
+            winRate: 0,
+            status: "Disabled"
+          }
+        },
+        trades: [],
+        flaggedTrades: [],
+        sample: {
+          since: CLEAN_SAMPLE_SINCE,
+          closedTrades: 0,
+          openTrades: 0,
+          wins: 0,
+          losses: 0,
+          winRate: 0,
+          rSum: 0,
+          fillDriftAvgAtr: null,
+          fillDriftSamples: 0
+        }
+      });
+    }
+
     const flagged = trades.filter((t: any) => !!t.dataQuality && t.dataQuality !== "corrected-sl-floor");
     const closedTrades = cleanTrades.filter((t) => t.status.startsWith("Closed"));
     const totalClosed = closedTrades.length;
@@ -6695,6 +6765,61 @@ app.get("/api/performance/analytics", async (req, res) => {
   try {
     const trades = loadTrades();
     const cleanTrades = trades.filter((t: any) => !t.dataQuality || t.dataQuality === "corrected-sl-floor");
+
+    let exnAccount = null;
+    try {
+      exnAccount = await exnessAdapter.getAccount();
+    } catch {}
+
+    const exnLiveBal = exnAccount?.balance ?? (activeTradingConfig.isDemo ? 500.00 : 0.00);
+
+    const emptyAnalytics = {
+      broker: "exness",
+      brokerLabel: activeTradingConfig.isDemo ? "Exness Trading API (Demo)" : "Exness Real Account (Direct API)",
+      startingBalance: exnLiveBal,
+      baselineDeposit: exnLiveBal,
+      currentBalance: Number(exnLiveBal.toFixed(2)),
+      balanceDelta: 0,
+      totalNetR: 0,
+      equityCurve: [],
+      pairBreakdown: [],
+      summary: {
+        winRate: 0,
+        totalWins: 0,
+        totalLosses: 0,
+        winLossRatio: "0.0% (0W / 0L)",
+        profitFactor: 0,
+        troughBalance: Number(exnLiveBal.toFixed(2)),
+        maxDrawdown: 0
+      }
+    };
+
+    if (cleanTrades.length === 0) {
+      return res.json({
+        ...emptyAnalytics,
+        activeBroker: "exness",
+        requestedBroker: ((req.query.broker as string) || "exness").toLowerCase(),
+        capital: {
+          broker: "capital",
+          brokerLabel: "Capital.com (Disabled)",
+          startingBalance: 0,
+          currentBalance: 0,
+          balanceDelta: 0,
+          totalNetR: 0,
+          equityCurve: [],
+          pairBreakdown: [],
+          summary: {
+            winRate: 0,
+            totalWins: 0,
+            totalLosses: 0,
+            winLossRatio: "0.0% (0W / 0L)",
+            profitFactor: 0,
+            maxDrawdown: 0
+          }
+        },
+        exness: emptyAnalytics
+      });
+    }
 
     // ── 1. Capital.com Analytics (104 Historical Closed Trades Preserved) ──
     const capClosedTrades = cleanTrades.filter(
@@ -6805,15 +6930,7 @@ app.get("/api/performance/analytics", async (req, res) => {
       return tA - tB;
     });
 
-    let exnAccount = null;
-    try {
-      exnAccount = await exnessAdapter.getAccount();
-    } catch {
-      // ignore
-    }
-
-    const exnLiveBal = exnAccount?.balance ?? 498.65;
-    const exnStartingDeposit = 500.00; // Exness Demo initial account deposit
+    const exnStartingDeposit = activeTradingConfig.isDemo ? 500.00 : (exnLiveBal || 0.00);
 
     let runningExnBalance = exnStartingDeposit;
     const exnEquityCurve: any[] = [
@@ -8759,15 +8876,17 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
 
     res.json({
       autoTradingEnabled,
-      broker: "Exness Trading API Demo",
-      primaryBroker: "Exness Trading API (Demo)",
+      broker: activeTradingConfig.isDemo ? "Exness Trading API Demo" : "Exness Real Account Direct API",
+      primaryBroker: activeTradingConfig.isDemo ? "Exness Trading API (Demo)" : "Exness Direct API (Real Account)",
       activeBroker: "exness",
+      tradingMode: activeTradingConfig.tradingMode,
+      isDemo: activeTradingConfig.isDemo,
       balance,
       equity,
       startingDeposit,
       accountDeposit,
-      deposit: accountDeposit, // Account deposit baseline ($500.00 for Exness, $11,000.00 for Capital)
-      usedMargin,              // Margin locked by open positions ($0.00 when 0 open positions)
+      deposit: accountDeposit, // Account deposit baseline
+      usedMargin,              // Margin locked by open positions
       available: availableMargin,
       availableMargin,
       profitLoss: exnAccount ? Number((equity - balance).toFixed(2)) : (capBalance?.profitLoss || 0),
@@ -8793,11 +8912,14 @@ app.get("/api/broker/credentials-status", (req, res) => {
     privateKeyConfigured: creds.hasPrivateKey,
     accountIdConfigured: creds.hasAccountId,
     isDemo: creds.isDemo,
+    tradingMode: creds.isDemo ? "demo" : "real",
     discoveryBaseUrl: creds.discoveryBaseUrl,
     isSimulationMode: creds.isSimulationMode,
     message: creds.configured
-      ? "Exness Demo credentials detected and loaded into adapter."
-      : "Exness Demo credentials not configured in environment variables."
+      ? (creds.isDemo
+          ? "Exness Demo credentials detected and loaded into adapter."
+          : "Exness Real Account credentials detected and loaded into adapter.")
+      : "Exness credentials not configured in environment variables."
   });
 });
 

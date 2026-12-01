@@ -18,6 +18,8 @@
  */
 
 import { createHash, createPrivateKey, createPublicKey, sign, type KeyObject } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 
 export interface ExnessCredentials {
   apiKey: string;
@@ -571,6 +573,16 @@ export function calculateExnessLots(
   return stopLossOnly ? evalResult.permittedLotsStopLossOnly : evalResult.permittedLots;
 }
 
+function loadTradingConfigFile(): any {
+  try {
+    const configPath = path.join(process.cwd(), "trading_config.json");
+    if (fs.existsSync(configPath)) {
+      return JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    }
+  } catch {}
+  return {};
+}
+
 /**
  * Main Exness Adapter Class
  */
@@ -593,12 +605,19 @@ export class ExnessBrokerAdapter {
       baseUrl = "https://api.exness-api.com";
     }
 
+    const fileCfg = loadTradingConfigFile();
+    const resolvedIsDemo = config?.isDemo !== undefined
+      ? config.isDemo
+      : (process.env.EXN_IS_DEMO !== undefined
+          ? process.env.EXN_IS_DEMO === "true"
+          : (fileCfg.isDemo !== undefined ? Boolean(fileCfg.isDemo) : (fileCfg.tradingMode === "real" ? false : true)));
+
     this.config = {
       apiKey: config?.apiKey || process.env.EXN_API_KEY || "",
       privateKey: config?.privateKey || process.env.EXN_PRIVATE_KEY || "",
       accountId: config?.accountId || process.env.EXN_ACCOUNT_ID || "",
       discoveryBaseUrl: baseUrl,
-      isDemo: config?.isDemo ?? (process.env.EXN_IS_DEMO !== "false"),
+      isDemo: resolvedIsDemo,
     };
 
     if (this.config.apiKey && this.config.privateKey && this.config.accountId) {
@@ -772,7 +791,7 @@ export class ExnessBrokerAdapter {
       accountId: this.config.accountId,
       currency: "USD",
       leverage: "1:2000",
-      accountName: "Exness Account",
+      accountName: this.config.isDemo ? "Standard Demo" : "Exness Real Account",
       balance,
       equity,
       usedMargin,
@@ -1055,7 +1074,7 @@ export class ExnessBrokerAdapter {
     }
 
     if (!this.config.isDemo) {
-      throw new Error("CRITICAL SAFETY REJECTION: Live broker execution is strictly prohibited. Only Exness Demo accounts are permitted.");
+      console.log(`[EXNESS REAL BROKER] 🚀 REAL ACCOUNT LIVE EXECUTION (#${this.config.accountId || "REAL"}). Submitting order for ${cleanInstrument} ${params.side} ${params.volume} lots...`);
     }
 
     if (params.side !== "buy" && params.side !== "sell") {
@@ -1178,7 +1197,7 @@ export class ExnessBrokerAdapter {
     const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument] || { pointDigits: 5 };
 
     if (!this.config.isDemo) {
-      throw new Error("CRITICAL SAFETY REJECTION: Live broker modification is strictly prohibited. Only Exness Demo accounts are permitted.");
+      console.log(`[EXNESS REAL BROKER] 🛡️ Updating SL/TP on real position #${params.positionId}...`);
     }
 
     if (this.isSimulationMode) {
@@ -1266,7 +1285,7 @@ export class ExnessBrokerAdapter {
    */
   public async closePosition(positionId: string, volume?: number): Promise<boolean> {
     if (!this.config.isDemo) {
-      throw new Error("CRITICAL SAFETY REJECTION: Live broker closure is strictly prohibited. Only Exness Demo accounts are permitted.");
+      console.log(`[EXNESS REAL BROKER] 💥 Closing position #${positionId} at market on real account...`);
     }
 
     if (this.isSimulationMode) {

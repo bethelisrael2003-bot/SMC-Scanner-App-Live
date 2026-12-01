@@ -567,4 +567,23 @@ export const tradeEventLogger = {
       return [];
     }
   },
+
+  /**
+   * Clears all trade event logs in memory, on disk, and in MongoDB (for fresh real trading).
+   */
+  async clearAllTradeEvents(): Promise<void> {
+    try {
+      tradeEventsMemory.clear();
+      pendingActionMap.clear();
+      if (fs.existsSync(EVENTS_FILE)) {
+        fs.writeFileSync(EVENTS_FILE, "", "utf-8");
+      }
+      if (mongoose.connection.readyState === 1 && TradeEventModel) {
+        await TradeEventModel.deleteMany({});
+      }
+      console.log("[EVENT LOGGER] All trade events wiped to zero.");
+    } catch (err) {
+      console.error("[EVENT LOGGER] Error clearing trade events:", err);
+    }
+  },
 };

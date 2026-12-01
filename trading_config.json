@@ -1,0 +1,12 @@
+{
+  "tradingMode": "real",
+  "broker": "exness",
+  "isDemo": false,
+  "disableCapitalSync": true,
+  "purgeHistoricalDemoLogs": true,
+  "resetTradeStatsToZero": true,
+  "liveTradingStartTimestamp": "2026-12-01T00:00:00Z",
+  "riskPerTradeUsd": 25.0,
+  "autoTradingEnabled": true,
+  "comment": "Institutional Real Trading Configuration: Disables legacy demo sync, wipes previous demo logs to zero, and routes all live execution to Exness Real Account."
+}
