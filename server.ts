@@ -8891,18 +8891,45 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       getCapitalAccountBalance().catch(() => null)
     ]);
 
-    const exnPositions = (exnSnapshot?.positions || []).map((p) => ({
-      dealId: p.positionId,
-      pair: EXNESS_TO_APEX_MAP[p.instrument] || p.instrument,
-      direction: p.direction.toUpperCase() as "BUY" | "SELL",
-      size: p.volume,
-      unitLabel: "lots",
-      entryPrice: p.openPrice,
-      stopLevel: p.stopLossPrice,
-      profitLevel: p.takeProfitPrice,
-      upl: p.upl || 0,
-      broker: activeTradingConfig.isDemo ? "Exness Demo" : "Exness Real Cent",
-      createdDateUTC: p.createTime
+    const exnPositions = await Promise.all((exnSnapshot?.positions || []).map(async (p) => {
+      const pair = EXNESS_TO_APEX_MAP[p.instrument] || p.instrument;
+      let upl = p.upl;
+
+      // 1. If Exness snapshot returned 0 or undefined, fallback to account floating delta if single position
+      if ((upl === undefined || upl === 0) && exnSnapshot?.positions.length === 1 && exnAccount) {
+        upl = Number((exnAccount.equity - exnAccount.balance).toFixed(2));
+      }
+
+      // 2. If still undefined or 0, calculate dynamically using live tick/bid/ask
+      if (upl === undefined || upl === 0) {
+        try {
+          const live = await getLivePrice(pair);
+          if (live) {
+            const checkPrice = p.direction === "buy" ? live.bid : live.ask;
+            const diff = p.direction === "buy" ? checkPrice - p.openPrice : p.openPrice - checkPrice;
+            const isCent = activeTradingConfig.accountType === "cent";
+            const cleanInst = p.instrument.replace("c", "");
+            const baseSpec = EXNESS_INSTRUMENT_SPECS[cleanInst] || { contractSize: 100000 };
+            const contractSize = isCent ? (baseSpec.contractSize / 100) : baseSpec.contractSize;
+            const pnlUsd = diff * p.volume * contractSize;
+            upl = isCent ? Number((pnlUsd * 100).toFixed(2)) : Number(pnlUsd.toFixed(2));
+          }
+        } catch {}
+      }
+
+      return {
+        dealId: p.positionId,
+        pair,
+        direction: p.direction.toUpperCase() as "BUY" | "SELL",
+        size: p.volume,
+        unitLabel: "lots",
+        entryPrice: p.openPrice,
+        stopLevel: p.stopLossPrice,
+        profitLevel: p.takeProfitPrice,
+        upl: upl ?? 0,
+        broker: activeTradingConfig.isDemo ? "Exness Demo" : "Exness Real Cent",
+        createdDateUTC: p.createTime
+      };
     }));
 
     const legacyCapPositions = activeTradingConfig.disableCapitalSync ? [] : (capOpenPositions || []).map((p: any) => ({

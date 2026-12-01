@@ -565,8 +565,10 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
                     : "bg-rose-500/15 text-rose-400 border-rose-500/30"
                 }`}
               >
-                {isProfit ? `+${formatUSD(activePosition.upl)}` : formatUSD(activePosition.upl)}{" "}
-                <span className="text-xs font-bold ml-1 font-mono">({rEvaluation.displayR})</span>
+                {isProfit ? `+${Number(activePosition.upl).toFixed(2)} USC` : `${Number(activePosition.upl).toFixed(2)} USC`}{" "}
+                <span className="text-xs font-bold ml-1 font-mono">
+                  ({isProfit ? `+$${(Number(activePosition.upl) / 100).toFixed(2)}` : `-$${(Math.abs(Number(activePosition.upl)) / 100).toFixed(2)}`} · {rEvaluation.displayR})
+                </span>
               </span>
             </div>
           </div>
@@ -953,7 +955,9 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
                 <div className="flex justify-between items-center pt-1 border-t border-zinc-800/80">
                   <span className="text-zinc-500">Floating P&amp;L:</span>
                   <span className={`font-bold tabular-nums ${Number(confirmClosePos.upl) >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                    {Number(confirmClosePos.upl) >= 0 ? `+${formatUSD(confirmClosePos.upl)}` : formatUSD(confirmClosePos.upl)}
+                    {Number(confirmClosePos.upl) >= 0
+                      ? `+${Number(confirmClosePos.upl).toFixed(2)} USC (+$${(Number(confirmClosePos.upl) / 100).toFixed(2)})`
+                      : `${Number(confirmClosePos.upl).toFixed(2)} USC (-$${(Math.abs(Number(confirmClosePos.upl)) / 100).toFixed(2)})`}
                   </span>
                 </div>
               </div>

@@ -137,10 +137,10 @@ export const ActivePositionsHud: React.FC<ActivePositionsHudProps> = ({
                 <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#1E2633]">
                   <div className="text-left sm:text-right">
                     <span className={`text-base font-black tabular-nums tracking-tight ${isProfit ? "text-emerald-400" : "text-rose-400"}`}>
-                      {isProfit ? `+${formatUSD(pos.upl)}` : formatUSD(pos.upl)}
+                      {isProfit ? `+${Number(pos.upl).toFixed(2)} USC` : `${Number(pos.upl).toFixed(2)} USC`}
                     </span>
-                    <span className="text-[10px] text-zinc-500 block uppercase tracking-wider">
-                      Floating P&amp;L
+                    <span className="text-[10px] text-zinc-400 block uppercase tracking-wider font-mono">
+                      {isProfit ? `+$${(Number(pos.upl) / 100).toFixed(2)} USD` : `-$${(Math.abs(Number(pos.upl)) / 100).toFixed(2)} USD`} · Floating P&amp;L
                     </span>
                   </div>
 
@@ -211,7 +211,9 @@ export const ActivePositionsHud: React.FC<ActivePositionsHudProps> = ({
                 <div className="flex justify-between items-center pt-1 border-t border-zinc-800/80">
                   <span className="text-zinc-500">Floating P&amp;L:</span>
                   <span className={`font-bold tabular-nums ${Number(confirmClosePos.upl) >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                    {Number(confirmClosePos.upl) >= 0 ? `+${formatUSD(confirmClosePos.upl)}` : formatUSD(confirmClosePos.upl)}
+                    {Number(confirmClosePos.upl) >= 0
+                      ? `+${Number(confirmClosePos.upl).toFixed(2)} USC (+$${(Number(confirmClosePos.upl) / 100).toFixed(2)})`
+                      : `${Number(confirmClosePos.upl).toFixed(2)} USC (-$${(Math.abs(Number(confirmClosePos.upl)) / 100).toFixed(2)})`}
                   </span>
                 </div>
               </div>

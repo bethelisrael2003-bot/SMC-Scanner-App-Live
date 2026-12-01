@@ -442,9 +442,11 @@ export const InstrumentWorkstationView: React.FC<InstrumentWorkstationProps> = (
                     Number(activePosition.upl) >= 0 ? "text-emerald-400" : "text-rose-400"
                   }`}
                 >
-                  {Number(activePosition.upl) >= 0 ? `+${formatUSD(activePosition.upl)}` : formatUSD(activePosition.upl)}
+                  {Number(activePosition.upl) >= 0 ? `+${Number(activePosition.upl).toFixed(2)} USC` : `${Number(activePosition.upl).toFixed(2)} USC`}
                 </span>
-                <span className="text-[10px] text-zinc-500 block uppercase">Floating P&amp;L</span>
+                <span className="text-[10px] text-zinc-400 block uppercase font-mono">
+                  {Number(activePosition.upl) >= 0 ? `+$${(Number(activePosition.upl) / 100).toFixed(2)} USD` : `-$${(Math.abs(Number(activePosition.upl)) / 100).toFixed(2)} USD`}
+                </span>
               </div>
             </div>
 

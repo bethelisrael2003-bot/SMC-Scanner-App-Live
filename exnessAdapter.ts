@@ -1009,6 +1009,16 @@ export class ExnessBrokerAdapter {
     const positions: ExnessPosition[] = rawPositions.map((p) => {
       const posId = String(p.position_id);
       const linkedOrder = sltpOrdersByPosId.get(posId);
+      const rawProfit = p.profit ?? p.floating_profit ?? p.unrealized_profit ?? p.pnl ?? p.upl;
+      let uplVal: number | undefined = rawProfit !== undefined && rawProfit !== null && rawProfit !== ""
+        ? parseFloat(String(rawProfit))
+        : undefined;
+
+      // Fallback: If Exness snapshot does not populate individual position profit, but account equity - balance has floating PnL:
+      if ((uplVal === undefined || uplVal === 0) && rawPositions.length === 1 && !isNaN(equity) && !isNaN(balance)) {
+        uplVal = Number((equity - balance).toFixed(2));
+      }
+
       return {
         positionId: posId,
         instrument: p.instrument,
@@ -1018,7 +1028,7 @@ export class ExnessBrokerAdapter {
         stopLossPrice: linkedOrder?.stopLossPrice,
         takeProfitPrice: linkedOrder?.takeProfitPrice,
         sltpOrderId: linkedOrder?.orderId,
-        upl: p.upl ? parseFloat(p.upl) : undefined,
+        upl: uplVal,
         createTime: p.create_time,
       };
     });

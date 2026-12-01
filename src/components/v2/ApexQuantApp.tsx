@@ -515,10 +515,10 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
               EQUITY
             </span>
             <span className="font-bold text-white whitespace-nowrap tabular-nums shrink-0">
-              ${liveBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {liveBalance.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} USC
             </span>
             <span className={`text-[10px] font-semibold whitespace-nowrap tabular-nums shrink-0 ${balanceDelta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-              ({balanceDelta >= 0 ? `+$${balanceDelta.toFixed(2)}` : `-$${Math.abs(balanceDelta).toFixed(2)}`})
+              ({balanceDelta >= 0 ? `+${balanceDelta.toFixed(1)}` : `-${Math.abs(balanceDelta).toFixed(1)}`} USC · ${(liveBalance / 100).toFixed(2)})
             </span>
           </div>
 
