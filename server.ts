@@ -5,6 +5,7 @@ import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import mongoose from "mongoose";
 import cors from "cors";
+import rateLimit from "express-rate-limit";
 import * as crypto from "crypto";
 import { initializeApp, cert } from 'firebase-admin';
 import { getMessaging } from 'firebase-admin/messaging';
@@ -88,6 +89,7 @@ try {
 }
 
 const app = express();
+app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json());
 
@@ -6583,7 +6585,31 @@ function requireAdmin(req: any, res: any): boolean {
   return true;
 }
 
-app.post("/api/device/register", (req, res) => {
+// ── Rate Limiters (express-rate-limit) ──
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10, // Max 10 attempts per IP
+  message: { error: "Too many admin requests, please try again later." },
+  standardHeaders: true,
+});
+
+const deviceRegisterLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 5, // Max 5 token registrations per IP per hour
+  message: { error: "Too many device registrations, please try again later." },
+  standardHeaders: true,
+});
+
+const cronLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000, // 5 minutes
+  max: 3, // Max 3 cron triggers per IP
+  message: { error: "Cron trigger rate limit exceeded." },
+  standardHeaders: true,
+});
+
+app.use("/api/admin/", adminLimiter);
+
+app.post("/api/device/register", deviceRegisterLimiter, (req, res) => {
   // Client endpoint (called by the app itself) — NOT admin-gated (the secret
   // would ship inside the APK, and installed APKs send no header). Hardened
   // instead: format validation + bounded registration list (2026-09-17 audit).
@@ -6652,7 +6678,7 @@ app.get("/api/signals", (req, res) => {
 });
 
 // Trigger full background scan & position update cycle via external Cron/Ping request
-app.get("/api/cron/trigger", async (req, res) => {
+app.all(["/api/cron/trigger"], cronLimiter, async (req, res) => {
   console.log("[CRON] Received external heartbeat / trigger request.");
   
   // Security check: If CRON_SECRET is configured in env, require it as query parameter or header
