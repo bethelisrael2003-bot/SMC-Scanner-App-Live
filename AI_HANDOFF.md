@@ -105,20 +105,19 @@ What it does:
 
 ---
 
-## 🔑 CREDENTIALS (Capital.com Demo Account)
+## 🔑 CREDENTIALS & SECURITY
+
+All credentials (Exness Direct API, Capital.com, Firebase, MongoDB) must be supplied via environment variables (`.env` locally, or Render Environment settings in production).
 
 ```
-CAPITAL_API_KEY  = e0o59JYjc0VLlQay
-CAPITAL_EMAIL    = betfintech@gmail.com
-CAPITAL_PASSWORD = Bios@2003
+# Security Rule: Real credentials are never stored in source files or markdown docs.
+# Configure them via environment variables:
+EXN_API_KEY=...
+EXN_PRIVATE_KEY=...
+EXN_ACCOUNT_ID=...
 ```
 
-These are already in capital_config.py. The account is a free demo 
-account (CFD type, USD currency). It provides real-time market data 
-with actual broker spreads but uses virtual money.
-
-**Security note:** The user should rotate/regenerate the API key if 
-sharing the workspace publicly.
+**Security note:** Never commit real credentials, passwords, or private keys to Git.
 
 ---
 

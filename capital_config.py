@@ -11,10 +11,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Account credentials (demo account)
-CAPITAL_API_KEY = os.getenv("CAPITAL_API_KEY", "e0o59JYjc0VLlQay")
-CAPITAL_EMAIL = os.getenv("CAPITAL_EMAIL", "betfintech@gmail.com")
-CAPITAL_PASSWORD = os.getenv("CAPITAL_PASSWORD", "Bios@2003")
+# Account credentials (strictly environment driven)
+CAPITAL_API_KEY = os.getenv("CAPITAL_API_KEY", "")
+CAPITAL_EMAIL = os.getenv("CAPITAL_EMAIL", "")
+CAPITAL_PASSWORD = os.getenv("CAPITAL_PASSWORD", "")
 
 # API base URLs
 CAPITAL_REST_URL = "https://demo-api-capital.backend-capital.com/api/v1"

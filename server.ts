@@ -242,10 +242,10 @@ export function getTradingConfig(): TradingConfig {
 let activeTradingConfig = getTradingConfig();
 console.log(`[CONFIG] Trading Mode: ${activeTradingConfig.tradingMode.toUpperCase()} | Broker: ${activeTradingConfig.broker.toUpperCase()} | isDemo: ${activeTradingConfig.isDemo} | DisableCapitalSync: ${activeTradingConfig.disableCapitalSync} | PurgeDemoLogs: ${activeTradingConfig.purgeHistoricalDemoLogs}`);
 
-// Capital.com Configuration (Demo API with $11,000 USD Active Account)
-const CAPITAL_API_KEY = process.env.CAPITAL_API_KEY || "e0o59JYjc0VLlQay";
-const CAPITAL_EMAIL = process.env.CAPITAL_EMAIL || "betfintech@gmail.com";
-const CAPITAL_PASSWORD = process.env.CAPITAL_PASSWORD || "Bios@2003";
+// Capital.com Configuration (Legacy Broker - Strictly Environment Driven)
+const CAPITAL_API_KEY = process.env.CAPITAL_API_KEY || "";
+const CAPITAL_EMAIL = process.env.CAPITAL_EMAIL || "";
+const CAPITAL_PASSWORD = process.env.CAPITAL_PASSWORD || "";
 const CAPITAL_REST_URL = "https://demo-api-capital.backend-capital.com/api/v1";
 
 const EPICS: Record<string, string> = {
@@ -355,6 +355,9 @@ loadSession();
 let authPromise: Promise<boolean> | null = null;
 
 async function authenticateCapital(): Promise<boolean> {
+  if (activeTradingConfig.disableCapitalSync || !CAPITAL_API_KEY || !CAPITAL_EMAIL || !CAPITAL_PASSWORD) {
+    return false;
+  }
   const now = Date.now();
   if (cstToken && xSecToken && now - lastAuthTime < SESSION_TTL) {
     return true;
@@ -6374,34 +6377,45 @@ setInterval(async () => {
 
 // REST Api Endpoints
 
-// ── Admin authentication (2026-09-17, audit finding #4) ────────────────────
-// All mutating endpoints require the x-admin-secret header (or adminSecret
-// body field / ?secret= query, for curl convenience) to match ADMIN_SECRET.
-// FAIL-CLOSED: with ADMIN_SECRET unset the server refuses mutations entirely.
-const ADMIN_SECRET = process.env.ADMIN_SECRET || "";
+// ── Admin authentication (2026-09-17, audit finding #4, hardened 2026-12-01) ──
+// All mutating endpoints require the x-admin-secret header (or Bearer token / adminSecret
+// body field / ?secret= query, for convenience) to match ADMIN_SECRET (or CRON_SECRET).
+// FAIL-CLOSED: with ADMIN_SECRET and CRON_SECRET unset the server refuses mutations entirely.
+const ADMIN_SECRET = process.env.ADMIN_SECRET || process.env.CRON_SECRET || "";
 // Classic-shadow episode tracking: pair+direction -> last fire epoch ms
 const classicEpisodes = new Map<string, number>();
 const MAX_DEVICE_TOKENS = 100;
 
 function secretMatches(provided: unknown): boolean {
-  if (typeof provided !== "string" || provided.length === 0) return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(ADMIN_SECRET);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (typeof provided !== "string" || !provided || !ADMIN_SECRET) return false;
+  try {
+    const hashProvided = crypto.createHash("sha256").update(provided).digest();
+    const hashExpected = crypto.createHash("sha256").update(ADMIN_SECRET).digest();
+    return crypto.timingSafeEqual(hashProvided, hashExpected);
+  } catch {
+    return false;
+  }
 }
 
 function requireAdmin(req: any, res: any): boolean {
   if (!ADMIN_SECRET) {
-    console.warn("[ADMIN WARNING] Mutation refused: ADMIN_SECRET is not configured on the server. Set it in Render → Environment.");
+    console.warn("[ADMIN WARNING] Mutation refused: ADMIN_SECRET (or CRON_SECRET) is not configured on the server. Set it in Render → Environment.");
     res.status(503).json({ error: "Admin operations disabled: ADMIN_SECRET is not configured on the server." });
     return false;
   }
-  const provided = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"]))
+  const authHeader = req.headers && (req.headers["authorization"] || req.headers["Authorization"]);
+  const bearerToken = typeof authHeader === "string" && authHeader.startsWith("Bearer ")
+    ? authHeader.slice(7).trim()
+    : null;
+
+  const provided = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || req.headers["x-cron-secret"]))
+    || bearerToken
     || (req.body && req.body.adminSecret)
     || req.query.secret;
+
   if (!secretMatches(provided)) {
     console.warn(`[ADMIN WARNING] Unauthorized admin mutation attempt (${req.method} ${req.path}).`);
-    res.status(401).json({ error: "Unauthorized: invalid or missing admin secret (x-admin-secret header)." });
+    res.status(401).json({ error: "Unauthorized: invalid or missing admin secret (x-admin-secret header or Bearer token)." });
     return false;
   }
   return true;
@@ -6569,6 +6583,7 @@ app.post("/api/performance/enter", (req, res) => {
 
 // Force Delete/Reset performance trade memory (User-accessible reset & Admin Reset)
 app.all(["/api/performance/clear", "/api/admin/reset-trade-logs"], async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   try {
     tradesMemory = [];
     signalsMemory = [];
@@ -8923,8 +8938,9 @@ app.get("/api/broker/credentials-status", (req, res) => {
   });
 });
 
-// ── Live Demo Verification Execution Endpoint ──
+// ── Live Demo Verification Execution Endpoint (Admin Gated) ──
 app.get("/api/broker/verify-live", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   try {
     const report = await runRealExnessDemoTest();
     res.json(report);
@@ -8934,12 +8950,14 @@ app.get("/api/broker/verify-live", async (req, res) => {
 });
 
 app.post(["/api/capital/toggle-auto", "/api/broker/toggle-auto"], (req, res) => {
+  if (!requireAdmin(req, res)) return;
   autoTradingEnabled = !autoTradingEnabled;
-  console.log(`[EXNESS DEMO] Auto-trading toggled: ${autoTradingEnabled ? "ACTIVE (ON)" : "DISABLED (OFF)"}`);
+  console.log(`[EXNESS EXECUTION] Auto-trading toggled: ${autoTradingEnabled ? "ACTIVE (ON)" : "DISABLED (OFF)"} (Mode: ${activeTradingConfig.tradingMode.toUpperCase()})`);
   res.json({ success: true, autoTradingEnabled });
 });
 
 app.post(["/api/capital/close-position", "/api/broker/close-position"], async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   const { dealId } = req.body;
   if (!dealId) return res.status(400).json({ error: "Missing dealId" });
   let success = false;
@@ -8958,6 +8976,7 @@ app.post(["/api/capital/close-position", "/api/broker/close-position"], async (r
 });
 
 app.post(["/api/capital/update-stop", "/api/broker/update-stop"], async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   const { dealId, newStopLevel, profitLevel, instrument } = req.body;
   if (!dealId || typeof newStopLevel !== "number") return res.status(400).json({ error: "Missing dealId or newStopLevel" });
   let success = false;
