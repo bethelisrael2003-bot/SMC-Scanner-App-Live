@@ -7470,6 +7470,7 @@ app.post("/api/admin/cleanup", async (req, res) => {
 });
 
 app.get("/api/broker/raw-deals", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   try {
     const raw = await exnessAdapter.getRawDealsPayload(30);
     res.json(raw);
