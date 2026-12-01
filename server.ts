@@ -204,6 +204,7 @@ const CLEAN_SAMPLE_SINCE = "2026-09-16T18:15:00Z";
 export interface TradingConfig {
   tradingMode: "real" | "demo";
   broker: "exness" | "capital";
+  accountType: "standard" | "cent";
   isDemo: boolean;
   disableCapitalSync: boolean;
   purgeHistoricalDemoLogs: boolean;
@@ -226,21 +227,25 @@ export function getTradingConfig(): TradingConfig {
     ? process.env.EXN_IS_DEMO === "true"
     : (fileConfig.isDemo !== undefined ? Boolean(fileConfig.isDemo) : (fileConfig.tradingMode === "real" ? false : true));
 
+  const accountType = (process.env.EXN_ACCOUNT_TYPE as any) || fileConfig.accountType || "cent";
+  const defaultRisk = accountType === "cent" ? 0.30 : 25.0;
+
   return {
     tradingMode: (process.env.TRADING_MODE as any) || fileConfig.tradingMode || (isDemo ? "demo" : "real"),
     broker: (process.env.PRIMARY_BROKER as any) || fileConfig.broker || "exness",
+    accountType,
     isDemo,
     disableCapitalSync: fileConfig.disableCapitalSync !== undefined ? Boolean(fileConfig.disableCapitalSync) : true,
     purgeHistoricalDemoLogs: fileConfig.purgeHistoricalDemoLogs !== undefined ? Boolean(fileConfig.purgeHistoricalDemoLogs) : true,
     resetTradeStatsToZero: fileConfig.resetTradeStatsToZero !== undefined ? Boolean(fileConfig.resetTradeStatsToZero) : true,
     liveTradingStartTimestamp: fileConfig.liveTradingStartTimestamp || "2026-12-01T00:00:00Z",
-    riskPerTradeUsd: Number(process.env.RISK_PER_TRADE_USD || fileConfig.riskPerTradeUsd || 25.0),
+    riskPerTradeUsd: Number(process.env.RISK_PER_TRADE_USD || fileConfig.riskPerTradeUsd || defaultRisk),
     autoTradingEnabled: fileConfig.autoTradingEnabled !== undefined ? Boolean(fileConfig.autoTradingEnabled) : true,
   };
 }
 
 let activeTradingConfig = getTradingConfig();
-console.log(`[CONFIG] Trading Mode: ${activeTradingConfig.tradingMode.toUpperCase()} | Broker: ${activeTradingConfig.broker.toUpperCase()} | isDemo: ${activeTradingConfig.isDemo} | DisableCapitalSync: ${activeTradingConfig.disableCapitalSync} | PurgeDemoLogs: ${activeTradingConfig.purgeHistoricalDemoLogs}`);
+console.log(`[CONFIG] Trading Mode: ${activeTradingConfig.tradingMode.toUpperCase()} | Broker: ${activeTradingConfig.broker.toUpperCase()} | AccountType: ${activeTradingConfig.accountType.toUpperCase()} | RiskPerTrade: $${activeTradingConfig.riskPerTradeUsd.toFixed(2)} | isDemo: ${activeTradingConfig.isDemo}`);
 
 // Capital.com Configuration (Legacy Broker - Strictly Environment Driven)
 const CAPITAL_API_KEY = process.env.CAPITAL_API_KEY || "";
@@ -909,8 +914,8 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       profitLevel = Number((trade.tp1 + spreadOffset).toFixed(decDigits));
     }
 
-    // ── Calculate Deal Size ($25.00 Flat Risk Normalization for Exness Standard Lots) ──
-    const targetRiskUsd = 25.0; // Flat $25.00 USD maximum risk target per trade
+    // ── Calculate Deal Size (Risk Parity for Standard or Cent Account) ──
+    const targetRiskUsd = activeTradingConfig.riskPerTradeUsd || (activeTradingConfig.accountType === "cent" ? 0.30 : 25.0);
 
     // Dynamic Broker Spread & Real-Time FX Conversion Rate Injection
     const liveSpreadPips = liveSpreadCheck?.spread_pips;
@@ -934,27 +939,31 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       }
 
       if (!liveUsdJpy || liveUsdJpy <= 0) {
-        console.log(`[EXNESS DEMO] 🛑 Blocked by Risk Guard: Fresh USD/JPY conversion rate unavailable for ${trade.pair}. Order aborted.`);
+        console.log(`[EXNESS EXECUTION] 🛑 Blocked by Risk Guard: Fresh USD/JPY conversion rate unavailable for ${trade.pair}. Order aborted.`);
         return { success: false, reason: "Trade rejected: Fresh USD/JPY conversion rate unavailable. Stale rate fallback prohibited." };
       }
     }
 
+    const isCent = exnessAdapter.getIsCent();
     const riskEval = evaluateExnessRisk(
       trade.pair,
       trade.entryPrice,
       stopLevel,
       targetRiskUsd,
       liveUsdJpy,
-      liveSpreadPrice
+      liveSpreadPrice,
+      0.0,
+      isCent
     );
 
     if (riskEval.isRejected || riskEval.permittedLots <= 0) {
-      console.log(`[EXNESS DEMO] 🛑 Blocked by Risk Guard: ${riskEval.rejectionReason || "Calculated volume is 0 or breaches $25.00 risk ceiling"}. Order aborted.`);
-      return { success: false, reason: riskEval.rejectionReason || "Risk limit exceeded: minimum permitted volume would exceed $25.00 maximum" };
+      console.log(`[EXNESS EXECUTION] 🛑 Blocked by Risk Guard: ${riskEval.rejectionReason || `Calculated volume is 0 or breaches target risk limit of $${targetRiskUsd.toFixed(2)}`}. Order aborted.`);
+      return { success: false, reason: riskEval.rejectionReason || `Risk limit exceeded: minimum permitted volume would exceed $${targetRiskUsd.toFixed(2)} maximum` };
     }
 
     const dealLots = riskEval.permittedLots;
-    console.log(`[EXNESS DEMO] Submitting market order for ${trade.pair} ${trade.direction}: Lots=${dealLots} (Theoretical Risk $${riskEval.theoreticalStopRiskUsd.toFixed(2)}, Est All-In $${riskEval.estimatedAllInRiskUsd.toFixed(2)}), SL=${stopLevel}, TP=${profitLevel}...`);
+    const unitLabel = isCent ? "cent lots" : "standard lots";
+    console.log(`[EXNESS EXECUTION] Submitting market order for ${trade.pair} ${trade.direction}: Lots=${dealLots} ${unitLabel} (Target Risk $${targetRiskUsd.toFixed(2)}, Theoretical Stop Risk $${riskEval.theoreticalStopRiskUsd.toFixed(2)}, Est All-In $${riskEval.estimatedAllInRiskUsd.toFixed(2)}), SL=${stopLevel}, TP=${profitLevel}...`);
 
     let dealRef = `exn_${Date.now()}`;
     try {
@@ -967,9 +976,9 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
         comment: `APEX SMC ${trade.grade}`
       });
       dealRef = ack.operationId || dealRef;
-      console.log(`[EXNESS DEMO] 🔥 TRADE EXECUTED SUCCESSFULLY on Exness Trading API! OpID: ${dealRef}, ClientReqId: ${ack.clientRequestId}`);
+      console.log(`[EXNESS EXECUTION] 🔥 TRADE EXECUTED SUCCESSFULLY on Exness Trading API! OpID: ${dealRef}, ClientReqId: ${ack.clientRequestId}`);
     } catch (exnErr: any) {
-      console.error(`[EXNESS DEMO] Order rejected by Exness broker:`, exnErr);
+      console.error(`[EXNESS EXECUTION] Order rejected by Exness broker:`, exnErr);
       return { success: false, reason: `Exness broker rejected: ${exnErr.message}` };
     }
 

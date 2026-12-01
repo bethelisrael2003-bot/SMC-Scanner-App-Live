@@ -27,6 +27,8 @@ export interface ExnessCredentials {
   accountId: string;
   discoveryBaseUrl: string;
   isDemo?: boolean;
+  isCent?: boolean;
+  accountType?: "standard" | "cent";
 }
 
 export interface ExnessAccount {
@@ -158,6 +160,43 @@ export const EXNESS_INSTRUMENT_SPECS: Record<string, ExnessInstrumentCondition> 
     volumeStep: 0.01,
     marginPercent: 1.0,
   },
+  // Exness Standard Cent Account Specifications (USC)
+  EURUSDc: {
+    instrument: "EURUSDc",
+    pointDigits: 5,
+    contractSize: 1000, // 1,000 units per cent lot
+    volumeMin: 0.01,
+    volumeMax: 200,
+    volumeStep: 0.01,
+    marginPercent: 1.0,
+  },
+  GBPJPYc: {
+    instrument: "GBPJPYc",
+    pointDigits: 3,
+    contractSize: 1000,
+    volumeMin: 0.01,
+    volumeMax: 200,
+    volumeStep: 0.01,
+    marginPercent: 1.0,
+  },
+  XAUUSDc: {
+    instrument: "XAUUSDc",
+    pointDigits: 2,
+    contractSize: 1, // 1 oz per cent lot
+    volumeMin: 0.01,
+    volumeMax: 50,
+    volumeStep: 0.01,
+    marginPercent: 1.0,
+  },
+  XAGUSDc: {
+    instrument: "XAGUSDc",
+    pointDigits: 3,
+    contractSize: 50, // 50 oz per cent lot
+    volumeMin: 0.01,
+    volumeMax: 20,
+    volumeStep: 0.01,
+    marginPercent: 1.0,
+  },
 };
 
 // Instrument mapping between APEX format and Exness API format
@@ -177,9 +216,13 @@ export const APEX_TO_EXNESS_MAP: Record<string, string> = {
 
 export const EXNESS_TO_APEX_MAP: Record<string, string> = {
   EURUSD: "EUR/USD",
+  EURUSDc: "EUR/USD",
   GBPJPY: "GBP/JPY",
+  GBPJPYc: "GBP/JPY",
   XAUUSD: "XAU/USD",
+  XAUUSDc: "XAU/USD",
   XAGUSD: "XAG/USD",
+  XAGUSDc: "XAG/USD",
   GBPUSD: "GBP/USD",
   USDJPY: "USD/JPY",
   USDCHF: "USD/CHF",
@@ -356,13 +399,17 @@ export interface ExnessRiskEvaluation {
 }
 
 /**
- * Authoritative default spreads in price units for Exness Standard account.
+ * Authoritative default spreads in price units for Exness Standard and Cent accounts.
  */
 export const EXNESS_DEFAULT_SPREADS: Record<string, number> = {
   EURUSD: 0.00010, // 1.0 pip
+  EURUSDc: 0.00010,
   GBPJPY: 0.015,   // 1.5 pips
-  XAUUSD: 0.20,    // $0.20 / oz ($20.00 / lot)
-  XAGUSD: 0.015,   // $0.015 / oz ($75.00 / lot)
+  GBPJPYc: 0.015,
+  XAUUSD: 0.20,    // $0.20 / oz
+  XAUUSDc: 0.20,
+  XAGUSD: 0.015,   // $0.015 / oz
+  XAGUSDc: 0.015,
 };
 
 /**
@@ -372,7 +419,7 @@ export const EXNESS_DEFAULT_SPREADS: Record<string, number> = {
  * 3. Minimum lot size and volume step increment (0.01).
  * 4. Strict flooring (never rounding upward) so monetary risk never exceeds targetRiskUsd.
  * 5. Distinct reporting of theoretical stop-loss risk vs estimated all-in trading cost (spread + commission).
- * 6. Strict ceiling: Total estimated trade risk (stop risk + spread + commission) <= $25.00.
+ * 6. Dynamic target risk ceiling support (Standard $25.00, Cent $0.30 / 30 USC).
  * 7. Trade rejection when minimum permitted volume would exceed target risk ceiling.
  */
 export function evaluateExnessRisk(
@@ -382,15 +429,23 @@ export function evaluateExnessRisk(
   targetRiskUsd = 25.0,
   liveUsdJpy?: number,
   customSpreadPrice?: number,
-  commissionPerLot = 0.0
+  commissionPerLot = 0.0,
+  isCentAccount = false
 ): ExnessRiskEvaluation {
   const stopDist = Math.abs(entryPrice - slPrice);
   const cleanInstrument = APEX_TO_EXNESS_MAP[pair] || pair.replace("/", "");
-  const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument] || {
+  const baseSpec = EXNESS_INSTRUMENT_SPECS[cleanInstrument] || {
     contractSize: 100000,
     volumeMin: 0.01,
     volumeMax: 200,
     volumeStep: 0.01,
+  };
+
+  // If cent account, contract size is 100x smaller (1,000 for FX, 1 oz for Gold, 50 oz for Silver)
+  const contractSize = isCentAccount ? (baseSpec.contractSize / 100) : baseSpec.contractSize;
+  const spec = {
+    ...baseSpec,
+    contractSize,
   };
 
   const spreadPrice = customSpreadPrice ?? (EXNESS_DEFAULT_SPREADS[cleanInstrument] || 0.00010);
@@ -424,19 +479,19 @@ export function evaluateExnessRisk(
     };
   }
 
-  // 1. Calculate Risk per 1.00 standard lot in USD
+  // 1. Calculate Risk per 1.00 standard or cent lot in USD
   let riskPerLotUsd = 0;
   let spreadCostPerLotUsd = 0;
 
-  if (cleanInstrument === "XAUUSD") {
-    // 1 standard lot = 100 oz
+  if (cleanInstrument === "XAUUSD" || cleanInstrument === "XAUUSDc") {
+    // 1 lot = 100 oz (standard) or 1 oz (cent)
     riskPerLotUsd = stopDist * spec.contractSize;
     spreadCostPerLotUsd = spreadPrice * spec.contractSize;
-  } else if (cleanInstrument === "XAGUSD") {
-    // 1 standard lot = 5,000 oz
+  } else if (cleanInstrument === "XAGUSD" || cleanInstrument === "XAGUSDc") {
+    // 1 lot = 5,000 oz (standard) or 50 oz (cent)
     riskPerLotUsd = stopDist * spec.contractSize;
     spreadCostPerLotUsd = spreadPrice * spec.contractSize;
-  } else if (cleanInstrument.endsWith("JPY") || pair.includes("JPY")) {
+  } else if (cleanInstrument.endsWith("JPY") || cleanInstrument.endsWith("JPYc") || pair.includes("JPY")) {
     // JPY quote currency: requires a verified fresh USD/JPY rate. Reject trade if unavailable.
     if (!liveUsdJpy || typeof liveUsdJpy !== "number" || liveUsdJpy <= 0 || isNaN(liveUsdJpy)) {
       return {
@@ -592,6 +647,7 @@ export class ExnessBrokerAdapter {
   private cachedAccessPoint: string | null = null;
   private accessPointCachedAt = 0;
   private isSimulationMode = false;
+  private isCent = false;
 
   // Simulation state for sandbox / demo fallback
   private simBalance = 10898.64;
@@ -612,12 +668,20 @@ export class ExnessBrokerAdapter {
           ? process.env.EXN_IS_DEMO === "true"
           : (fileCfg.isDemo !== undefined ? Boolean(fileCfg.isDemo) : (fileCfg.tradingMode === "real" ? false : true)));
 
+    const resolvedIsCent = config?.isCent !== undefined
+      ? config.isCent
+      : (process.env.EXN_ACCOUNT_TYPE === "cent" || fileCfg.accountType === "cent" || Boolean(fileCfg.isCent));
+
+    this.isCent = Boolean(resolvedIsCent);
+
     this.config = {
       apiKey: config?.apiKey || process.env.EXN_API_KEY || "",
       privateKey: config?.privateKey || process.env.EXN_PRIVATE_KEY || "",
       accountId: config?.accountId || process.env.EXN_ACCOUNT_ID || "",
       discoveryBaseUrl: baseUrl,
       isDemo: resolvedIsDemo,
+      isCent: this.isCent,
+      accountType: this.isCent ? "cent" : "standard",
     };
 
     if (this.config.apiKey && this.config.privateKey && this.config.accountId) {
@@ -641,12 +705,26 @@ export class ExnessBrokerAdapter {
     this.isSimulationMode = enabled;
   }
 
+  public getIsCent(): boolean {
+    return this.isCent;
+  }
+
+  public setIsCent(enabled: boolean): void {
+    this.isCent = enabled;
+  }
+
+  public getInstrumentSymbol(pairOrInstrument: string): string {
+    return APEX_TO_EXNESS_MAP[pairOrInstrument] || pairOrInstrument.replace("/", "");
+  }
+
   public getCredentialsStatus(): {
     configured: boolean;
     hasApiKey: boolean;
     hasPrivateKey: boolean;
     hasAccountId: boolean;
     isDemo: boolean;
+    isCent: boolean;
+    accountType: "standard" | "cent";
     discoveryBaseUrl: string;
     isSimulationMode: boolean;
   } {
@@ -659,6 +737,8 @@ export class ExnessBrokerAdapter {
       hasPrivateKey,
       hasAccountId,
       isDemo: Boolean(this.config.isDemo),
+      isCent: this.isCent,
+      accountType: this.isCent ? "cent" : "standard",
       discoveryBaseUrl: this.config.discoveryBaseUrl || "https://gateway.exness.com",
       isSimulationMode: this.isSimulationMode,
     };
@@ -789,9 +869,11 @@ export class ExnessBrokerAdapter {
 
     return {
       accountId: this.config.accountId,
-      currency: "USD",
+      currency: this.isCent ? "USC" : "USD",
       leverage: "1:2000",
-      accountName: this.config.isDemo ? "Standard Demo" : "Exness Real Account",
+      accountName: this.config.isDemo 
+        ? (this.isCent ? "Standard Cent Demo" : "Standard Demo") 
+        : (this.isCent ? "Exness Real Standard Cent" : "Exness Real Standard Account"),
       balance,
       equity,
       usedMargin,
@@ -806,7 +888,7 @@ export class ExnessBrokerAdapter {
    * Fetches official trading conditions and specifications for an instrument.
    */
   public async getInstrumentConditions(pairOrInstrument: string): Promise<ExnessInstrumentCondition> {
-    const cleanInstrument = APEX_TO_EXNESS_MAP[pairOrInstrument] || pairOrInstrument.replace("/", "");
+    const cleanInstrument = this.getInstrumentSymbol(pairOrInstrument);
     if (this.isSimulationMode) {
       return EXNESS_INSTRUMENT_SPECS[cleanInstrument] || {
         instrument: cleanInstrument,
@@ -961,7 +1043,7 @@ export class ExnessBrokerAdapter {
     timeframe: string,
     count = 120
   ): Promise<ExnessCandle[]> {
-    const cleanInstrument = APEX_TO_EXNESS_MAP[pair] || pair.replace("/", "");
+    const cleanInstrument = this.getInstrumentSymbol(pair);
     const exnTimeframe = APEX_TO_EXNESS_TIMEFRAMES[timeframe] || "H1";
 
     if (this.isSimulationMode) {
@@ -1067,7 +1149,7 @@ export class ExnessBrokerAdapter {
     takeProfitPrice?: number;
     comment?: string;
   }): Promise<ExnessAckResponse> {
-    const cleanInstrument = APEX_TO_EXNESS_MAP[params.instrument] || params.instrument.replace("/", "");
+    const cleanInstrument = this.getInstrumentSymbol(params.instrument);
     const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument];
     if (!spec) {
       throw new Error(`Exness order rejected: Unknown instrument '${cleanInstrument}'. Fallback prohibited.`);
@@ -1193,7 +1275,7 @@ export class ExnessBrokerAdapter {
     takeProfitPrice?: number;
     instrument?: string;
   }): Promise<boolean> {
-    const cleanInstrument = params.instrument ? (APEX_TO_EXNESS_MAP[params.instrument] || params.instrument.replace("/", "")) : "EURUSD";
+    const cleanInstrument = params.instrument ? this.getInstrumentSymbol(params.instrument) : (this.isCent ? "EURUSDc" : "EURUSD");
     const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument] || { pointDigits: 5 };
 
     if (!this.config.isDemo) {

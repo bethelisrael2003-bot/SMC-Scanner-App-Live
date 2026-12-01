@@ -1,132 +1,116 @@
-# Apex SMC Scanner: Real Broker Trading & Clean Zero Setup Guide
+# Apex SMC Scanner: Exness Standard Cent Account ($10 / 1,000 USC) Setup Guide
 
-This document describes how the Apex Institutional Trading Engine is configured for **Real Account Execution** on Exness, with legacy demo logs and Capital.com trade history purged to **ZERO**.
+This document details the configuration and operational setup for running the Apex SMC Scanner on an **Exness Standard Cent (USC)** account with a **$10 USD deposit**.
 
 ---
 
-## 1. Quick Summary of Configuration
+## 1. Why Standard Cent for a $10 Deposit?
 
-The platform now provides a dedicated configuration file in GitHub:
-`trading_config.json`
+On a Standard USD account, the minimum trade volume (0.01 standard lots) creates a 15% to 100% risk per trade on EUR/USD and Gold, making account liquidation inevitable during normal pullbacks.
+
+On an **Exness Standard Cent Account**:
+- **Deposit Display:** A $10 deposit is converted to **1,000.00 USC** (US Cents).
+- **Contract Sizes:** 1 Cent Lot = 1,000 units (100x smaller than a standard lot of 100,000 units).
+- **Risk per Trade:** Flat 3% risk parity = **30.0 USC ($0.30 USD)** per setup.
+- **Minimum Volume:** 0.01 cent lots (10 units).
+- **All Core Pairs Tradable:** You can trade EUR/USD, GBP/JPY, Gold (XAUUSDc), and Silver (XAGUSDc) with zero risk of blow-up.
+
+---
+
+## 2. Active Configuration in GitHub: `trading_config.json`
+
+The committed `trading_config.json` in the root of the repository is set to:
 
 ```json
 {
   "tradingMode": "real",
   "broker": "exness",
+  "accountType": "cent",
   "isDemo": false,
+  "accountCurrency": "USC",
+  "depositAmountUsd": 10.0,
+  "depositAmountCents": 1000.0,
+  "riskPerTradeUsd": 0.30,
+  "targetRiskCents": 30.0,
+  "riskPercent": 3.0,
   "disableCapitalSync": true,
   "purgeHistoricalDemoLogs": true,
   "resetTradeStatsToZero": true,
   "liveTradingStartTimestamp": "2026-12-01T00:00:00Z",
-  "riskPerTradeUsd": 25.0,
-  "autoTradingEnabled": true
+  "autoTradingEnabled": true,
+  "comment": "Exness Real Standard Cent Account Configuration ($10.00 USD / 1,000 USC). Flat 3% risk parity (30 cents / $0.30 USD per trade) across EUR/USD, GBP/JPY, Gold, and Silver."
 }
 ```
 
-### What This Does Automatically:
-1. **Purges Historical Demo Logs**: On server boot or reset, MongoDB Atlas and in-memory caches are wiped of old test trades, demo deals, and Capital.com history.
-2. **Starts Everything at Reading ZERO**:
-   - Total Trades: `0`
-   - Total Closed: `0`
-   - Total Wins: `0`
-   - Total Losses: `0`
-   - Win Rate: `0.0%`
-   - Performance Tables: Empty
-3. **Disables Capital.com Sync**: Completely disables polling of legacy Capital.com accounts so past trades can never re-appear.
-4. **Enables Real Exness Order Execution**: Unlocks live order routing to Exness matching engine for real trading accounts without sandbox throws.
+---
+
+## 3. Risk Parity Sizing Matrix (Cent Lots at 30 Cents Risk)
+
+| Instrument | Exness Cent Symbol | Contract Size | Typical Stop Loss | Calculated Lot Size | Stop Loss Dollar Risk | Risk % of $10 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **EUR/USD** | `EURUSDc` | 1,000 units | 15.0 pips | **0.18 – 0.20 Cent Lots** | ~27 – 30 USC ($0.27–$0.30) | **~3.0%** |
+| **GBP/JPY** | `GBPJPYc` | 1,000 units | 25.0 pips | **0.12 – 0.14 Cent Lots** | ~26 – 29 USC ($0.26–$0.29) | **~2.8%** |
+| **Gold** | `XAUUSDc` | 1 troy oz | $10.00 stop | **0.03 Cent Lots** | 30.0 USC ($0.30) | **3.0%** |
+| **Silver** | `XAGUSDc` | 50 troy oz | $0.30 stop | **0.02 Cent Lots** | 30.0 USC ($0.30) | **3.0%** |
+
+*Notice:* Every setup risks between **$0.26 and $0.30 USD** (26 to 30 cents), ensuring mathematical risk parity across all asset classes.
 
 ---
 
-## 2. Connecting Your Exness Real Account on Render
+## 4. How to Create and Connect Your Exness Standard Cent Account
 
-To connect your Exness Real Account to your live Render deployment:
+### Step 1: Open Standard Cent Account on Exness
+1. Log in to your **[Exness Personal Area](https://my.exness.com/)**.
+2. Click **Open New Account**.
+3. Under **Real Accounts**, select **Standard Cent** (MT5 recommended).
+4. Choose Currency: **USC (US Cent)**.
+5. Set Leverage: **1:2000** (or Unlimited).
+6. Create an account trading password.
+7. Deposit **$10 USD** (it will appear as **1,000.00 USC** in your balance).
 
-1. Log in to your **[Render Dashboard](https://dashboard.render.com/)**.
-2. Select your backend service: **`smc-scanner-backend`**.
-3. Navigate to **Environment** -> **Environment Variables**.
-4. Configure the following variables:
+### Step 2: Create API Credentials
+1. In Exness Personal Area, go to **Settings** -> **API Keys**.
+2. Generate an API Key for your Standard Cent Account.
+3. Save your **API Key** (`exnsk-...`) and your **Private Key** (128 hex characters or PEM).
+4. Note your **Account Number** (e.g. `12345678`).
+
+### Step 3: Configure Environment on Render
+In your **Render Dashboard** -> **`smc-scanner-backend`** -> **Environment**:
 
 | Variable Name | Value | Description |
 | :--- | :--- | :--- |
-| `EXN_API_KEY` | `exnsk-xxxxxxxx...` | Your real Exness API Key |
-| `EXN_PRIVATE_KEY` | `xxxxxxxx...` (128 hex chars or PEM) | Your Ed25519 Private Key generated by Exness |
-| `EXN_ACCOUNT_ID` | `xxxxxxxx` | Your Exness Real MT5 Account Number |
-| `EXN_IS_DEMO` | `false` | Must be set to `false` for Real Account |
-| `TRADING_MODE` | `real` | Activates institutional real execution |
-| `EXN_DISCOVERY_BASE_URL` | `https://api.exness-api.com` | Exness API Gateway |
+| `EXN_API_KEY` | `exnsk-...` | Your Exness API Key |
+| `EXN_PRIVATE_KEY` | `...` | Your Ed25519 Private Key |
+| `EXN_ACCOUNT_ID` | `...` | Your Standard Cent Account Number |
+| `EXN_ACCOUNT_TYPE` | `cent` | Sets account type to Standard Cent |
+| `EXN_IS_DEMO` | `false` | Real account execution mode |
+| `TRADING_MODE` | `real` | Real live trading |
+| `RISK_PER_TRADE_USD`| `0.30` | 30 cents (3% risk parity) |
+| `EXN_DISCOVERY_BASE_URL` | `https://api.exness-api.com` | Exness Gateway |
 
-5. Click **Save Changes**. Render will automatically redeploy the service with your real broker credentials.
-
----
-
-## 3. How to Verify Live Broker Connectivity
-
-Once Render deploys, test the connection using the secure status endpoints:
-
-### A. Credentials Verification (No secrets exposed)
-```bash
-curl -s "https://smc-scanner-backend.onrender.com/api/broker/credentials-status"
-```
-Expected response:
-```json
-{
-  "status": "CONFIGURED",
-  "apiKeyConfigured": true,
-  "privateKeyConfigured": true,
-  "accountIdConfigured": true,
-  "isDemo": false,
-  "isSimulationMode": false,
-  "message": "Exness Real Account credentials detected and loaded into adapter."
-}
-```
-
-### B. Performance Metrics Check (Reading Zero)
-```bash
-curl -s "https://smc-scanner-backend.onrender.com/api/performance/stats"
-```
-Expected response:
-```json
-{
-  "winRate": 0,
-  "winLossText": "0.0% (0W / 0L)",
-  "totalTrades": 0,
-  "totalClosed": 0,
-  "totalWins": 0,
-  "totalLosses": 0,
-  "sequence": [],
-  "trades": [],
-  "brokerBreakdown": {
-    "primary": "exness",
-    "exness": { "totalClosed": 0, "wins": 0, "losses": 0, "winRate": 0, "status": "Real" },
-    "capital": { "totalClosed": 0, "wins": 0, "losses": 0, "winRate": 0, "status": "Disabled" }
-  }
-}
-```
+Click **Save Changes**. Render will automatically redeploy and connect to your Standard Cent account.
 
 ---
 
-## 4. Resetting Trade Logs Anytime (One-Click Reset)
+## 5. Security & Verification
 
-If you ever wish to re-zero all stats before beginning a new trading session:
+1. **Verify Credentials & Cent Mode:**
+   ```bash
+   curl -s "https://smc-scanner-backend.onrender.com/api/broker/credentials-status"
+   ```
+   Should report:
+   ```json
+   {
+     "status": "CONFIGURED",
+     "isDemo": false,
+     "isCent": true,
+     "accountType": "cent",
+     "message": "Exness Real Account credentials detected and loaded into adapter."
+   }
+   ```
 
-Call the administrative reset endpoint (supports both POST and GET):
-```bash
-curl -X POST "https://smc-scanner-backend.onrender.com/api/admin/reset-trade-logs"
-```
-Or simply open in your browser:
-`https://smc-scanner-backend.onrender.com/api/admin/reset-trade-logs`
-
-This permanently resets:
-- MongoDB `Trade`, `Signal`, and sub-strategy collections.
-- In-memory trade matrices.
-- Immutable Event Logger JSONL files and MongoDB `TradeEventRecord`.
-- Performance stats to `0.0% (0W / 0L)`.
-
----
-
-## 5. Execution Architecture: Pure Set-and-Forget
-
-All real trades are placed with strict institutional parameters:
-- **Risk per Trade**: $25.00 flat risk parity across EUR/USD, GBP/JPY, XAU/USD, and XAG/USD.
-- **Stop Loss & Take Profit**: Sent directly with the market fill order to the Exness matching engine.
-- **Un-Micromanaged**: No trailing stops or premature breakeven moves that choke natural liquidity runs. Trades play out cleanly to broker SL or TP.
+2. **Verify Performance Baseline (Reading Zero):**
+   ```bash
+   curl -s "https://smc-scanner-backend.onrender.com/api/performance/stats"
+   ```
+   Returns `0.0% (0W / 0L)` with 0 trades.
