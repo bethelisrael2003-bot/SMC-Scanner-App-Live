@@ -45,6 +45,7 @@ import { SignalIntelligenceView } from "./views/SignalIntelligenceView";
 import { LivePositionWorkstationView } from "./views/LivePositionWorkstationView";
 import { AdvancedChartRoomView } from "./views/AdvancedChartRoomView";
 import { Card, Badge, Button, formatUSD, formatPairPrice } from "./ui";
+import { adminFetch } from "../../adminAuth";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "https://smc-scanner-backend.onrender.com";
 
@@ -238,7 +239,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
     setLoading(true);
     try {
       const [capRes, confRes, briefRes, perfRes, analyticsRes, calRes, armorRes] = await Promise.allSettled([
-        fetch(`${API_BASE_URL}/api/capital/status`),
+        adminFetch(`${API_BASE_URL}/api/capital/status`, {}, false),
         fetch(`${API_BASE_URL}/api/confluence/scan`),
         fetch(`${API_BASE_URL}/api/daily-briefing`),
         fetch(`${API_BASE_URL}/api/performance/stats`),
@@ -289,7 +290,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
   const closeCapitalTrade = async (dealId: string) => {
     setClosingDealId(dealId);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/capital/close-position`, {
+      const res = await adminFetch(`${API_BASE_URL}/api/capital/close-position`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dealId }),
@@ -310,7 +311,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
   const moveTradeToBreakeven = async (dealId: string, entryPrice: number, profitLevel?: number) => {
     setMovingBeDealId(dealId);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/capital/update-stop`, {
+      const res = await adminFetch(`${API_BASE_URL}/api/capital/update-stop`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dealId, newStopLevel: entryPrice, profitLevel }),
@@ -330,7 +331,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
 
   const toggleAutoTrading = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/capital/toggle-auto`, { method: "POST" });
+      const res = await adminFetch(`${API_BASE_URL}/api/capital/toggle-auto`, { method: "POST" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || (data && data.success === false)) {
         throw new Error(data.error || data.message || "Failed to update automated execution state on server");

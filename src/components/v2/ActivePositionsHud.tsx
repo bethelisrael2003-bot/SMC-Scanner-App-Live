@@ -12,6 +12,8 @@ export interface ActivePosition {
   profitLevel?: number;
   upl: number;
   createdDateUTC?: string;
+  broker?: string;
+  unitLabel?: string;
 }
 
 export interface ActivePositionsHudProps {

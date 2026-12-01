@@ -663,11 +663,11 @@ export class ExnessBrokerAdapter {
     }
 
     const fileCfg = loadTradingConfigFile();
+    // SAFETY: real mode only when EXN_IS_DEMO=false is set explicitly (or passed in code).
+    // A missing env var or trading_config.json can never switch this adapter to real money.
     const resolvedIsDemo = config?.isDemo !== undefined
       ? config.isDemo
-      : (process.env.EXN_IS_DEMO !== undefined
-          ? process.env.EXN_IS_DEMO === "true"
-          : (fileCfg.isDemo !== undefined ? Boolean(fileCfg.isDemo) : (fileCfg.tradingMode === "real" ? false : true)));
+      : (process.env.EXN_IS_DEMO === "false" ? false : true);
 
     const resolvedIsCent = config?.isCent !== undefined
       ? config.isCent
@@ -1159,6 +1159,7 @@ export class ExnessBrokerAdapter {
     stopLossPrice?: number;
     takeProfitPrice?: number;
     comment?: string;
+    idempotencyKey?: string;
   }): Promise<ExnessAckResponse> {
     const cleanInstrument = this.getInstrumentSymbol(params.instrument);
     const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument];
@@ -1192,13 +1193,17 @@ export class ExnessBrokerAdapter {
       throw new Error(`Exness order rejected: Volume ${params.volume} is not a valid multiple of step ${spec.volumeStep}.`);
     }
 
+    // A position must never be opened without a protective stop.
+    if (params.stopLossPrice === undefined || params.stopLossPrice === null) {
+      throw new Error("Exness order rejected: stopLossPrice is required (no naked positions).");
+    }
     if (params.stopLossPrice !== undefined && (params.stopLossPrice <= 0 || isNaN(params.stopLossPrice) || !isFinite(params.stopLossPrice))) {
       throw new Error("Exness order rejected: Stop loss price must be a valid positive number.");
     }
 
     const volumeStr = params.volume.toFixed(2);
 
-    const idempotencyKey = `apex-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+    const idempotencyKey = params.idempotencyKey || `apex-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 
     if (this.isSimulationMode) {
       const mockOpId = `op_${Date.now()}`;

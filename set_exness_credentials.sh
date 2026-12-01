@@ -2,7 +2,7 @@
 set -e
 
 if [ "$#" -lt 3 ]; then
-  echo "Usage: bash set_exness_credentials.sh <API_KEY> <PRIVATE_KEY> <ACCOUNT_ID> [real|demo]"
+  echo "Usage: bash set_exness_credentials.sh <API_KEY> <PRIVATE_KEY> <ACCOUNT_ID> [demo|real]   (default: demo)"
   echo "Example for Real Account:"
   echo "  bash set_exness_credentials.sh 'exnsk-...' 'privkey_hex...' '12345678' real"
   exit 1
@@ -11,7 +11,7 @@ fi
 API_KEY="$1"
 PRIVATE_KEY="$2"
 ACCOUNT_ID="$3"
-MODE="${4:-real}"
+MODE="${4:-demo}"
 
 IS_DEMO="false"
 if [ "$MODE" = "demo" ]; then

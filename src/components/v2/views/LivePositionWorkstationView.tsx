@@ -59,6 +59,7 @@ export interface ActiveBrokerPosition {
   profitLevel?: number;
   upl: number;
   createdDateUTC?: string;
+  broker?: string;
 }
 
 export interface LivePositionWorkstationProps {

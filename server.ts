@@ -48,6 +48,7 @@ import {
   EXNESS_TO_APEX_MAP,
   EXNESS_DEFAULT_SPREADS,
   EXNESS_INSTRUMENT_SPECS,
+  ExnessDeal,
 } from "./exnessAdapter";
 import { runRealExnessDemoTest } from "./test_live_exness_demo";
 import { tradeEventLogger } from "./tradeEventLogger";
@@ -98,12 +99,13 @@ const allowedOrigins = [
   "http://localhost:3000",
   "http://localhost",
   "capacitor://localhost",
-  "https://localhost"
+  "https://localhost",
+  ...(process.env.ALLOWED_ORIGINS || "").split(",").map((o) => o.trim()).filter(Boolean),
 ];
 
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin) || origin.endsWith(".vercel.app") || origin.endsWith(".onrender.com")) {
+    if (!origin || allowedOrigins.includes(origin) || (process.env.RENDER_EXTERNAL_URL && origin === process.env.RENDER_EXTERNAL_URL)) {
       return callback(null, true);
     }
     console.warn(`[CORS BLOCKED] Unauthorized origin: ${origin}`);
@@ -265,15 +267,18 @@ export function getTradingConfig(): TradingConfig {
     }
   } catch {}
 
-  const isDemo = process.env.EXN_IS_DEMO !== undefined
-    ? process.env.EXN_IS_DEMO === "true"
-    : (fileConfig.isDemo !== undefined ? Boolean(fileConfig.isDemo) : (fileConfig.tradingMode === "real" ? false : true));
+  // SAFETY: real-money mode requires an EXPLICIT EXN_IS_DEMO=false in the environment.
+  // trading_config.json can never switch the bot to real by itself (fail-safe default = demo).
+  const isDemo = process.env.EXN_IS_DEMO === "false" ? false : true;
+  if (!isDemo && fileConfig.isDemo === true) {
+    console.warn("[CONFIG] EXN_IS_DEMO=false overrides trading_config.json isDemo=true -> REAL mode");
+  }
 
   const accountType = (process.env.EXN_ACCOUNT_TYPE as any) || fileConfig.accountType || "cent";
   const defaultRisk = accountType === "cent" ? 0.36 : 25.0;
 
   return {
-    tradingMode: (process.env.TRADING_MODE as any) || fileConfig.tradingMode || (isDemo ? "demo" : "real"),
+    tradingMode: (isDemo ? "demo" : "real") as "real" | "demo",
     broker: (process.env.PRIMARY_BROKER as any) || fileConfig.broker || "exness",
     accountType,
     isDemo,
@@ -524,7 +529,31 @@ interface CapitalTradeRequest {
   source: string;
 }
 
-let autoTradingEnabled = true;
+// ── Persistent auto-trading switch ─────────────────────────────────────────
+// Fail-safe: defaults to OFF after any restart unless a saved state says ON or
+// AUTO_TRADING_DEFAULT=true is set. State file lives next to trades.json; on hosts
+// with an ephemeral disk (Render free) the bot simply comes back OFF after a redeploy.
+const AUTO_STATE_FILE = path.join(process.cwd(), "auto_trading_state.json");
+function loadAutoTradingState(): boolean {
+  try {
+    if (fs.existsSync(AUTO_STATE_FILE)) {
+      return JSON.parse(fs.readFileSync(AUTO_STATE_FILE, "utf-8")).enabled === true;
+    }
+  } catch (err) {
+    console.warn("[AUTO-TRADING] Could not read saved state, defaulting to OFF:", err);
+    return false;
+  }
+  return process.env.AUTO_TRADING_DEFAULT === "true";
+}
+function saveAutoTradingState(enabled: boolean): void {
+  try {
+    fs.writeFileSync(AUTO_STATE_FILE, JSON.stringify({ enabled, updatedAt: new Date().toISOString() }));
+  } catch (err) {
+    console.error("[AUTO-TRADING] Failed to persist state:", err);
+  }
+}
+let autoTradingEnabled = loadAutoTradingState();
+console.log(`[AUTO-TRADING] Startup state: ${autoTradingEnabled ? "ON" : "OFF"}`);
 const executedTradeHashes = new Set<string>();
 const lastExecutionTimes = new Map<string, number>();
 let isExecutionLockActive = false;
@@ -803,8 +832,9 @@ function checkSundaySpreadArmor(pair: string, liveSpreadPips: number): { isLocke
 }
 
 async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: boolean; dealReference?: string; reason?: string }> {
+  const execTag = activeTradingConfig.isDemo ? "[EXNESS DEMO]" : "[EXNESS REAL]";
   if (!autoTradingEnabled) {
-    console.log(`[EXNESS DEMO] Auto-trade skipped: Feature is currently toggled OFF.`);
+    console.log(`${execTag} Auto-trade skipped: Feature is currently toggled OFF.`);
     return { success: false, reason: "Auto-trading is toggled OFF" };
   }
 
@@ -815,7 +845,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
 
   // MUTEX LOCK: Prevent concurrent execution races
   if (isExecutionLockActive) {
-    console.log(`[EXNESS DEMO] Execution lock active. Trade on ${trade.pair} queued/rejected.`);
+    console.log(`${execTag} Execution lock active. Trade on ${trade.pair} queued/rejected.`);
     return { success: false, reason: "Execution lock active" };
   }
   isExecutionLockActive = true;
@@ -826,18 +856,18 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     const dowExec = nowExec.getUTCDay();
     const utcHourExec = nowExec.getUTCHours() + nowExec.getUTCMinutes() / 60;
     if (dowExec === 5 && utcHourExec >= 17.0) {
-      console.log(`[EXNESS DEMO] Blocked: Friday weekend entry cutoff reached (17:00 UTC / 18:00 WAT).`);
+      console.log(`${execTag} Blocked: Friday weekend entry cutoff reached (17:00 UTC / 18:00 WAT).`);
       return { success: false, reason: "Weekend Protection: Friday entry cutoff (17:00 UTC)" };
     }
     if (dowExec === 6 || (dowExec === 0 && utcHourExec < 22.0)) {
-      console.log(`[EXNESS DEMO] Blocked: Market closed over weekend.`);
+      console.log(`${execTag} Blocked: Market closed over weekend.`);
       return { success: false, reason: "Weekend Protection: Market closed over weekend" };
     }
 
     // ── GUARD 0B: High-Impact Economic News Proximity Gate (60m) ───────
     const newsCheck = await checkHighImpactNewsProximity(trade.pair, 60, 30);
     if (newsCheck.isNear) {
-      console.log(`[EXNESS DEMO] Blocked by News Guard: ${trade.pair} has high-impact ${newsCheck.currency} event "${newsCheck.event}" scheduled in ${newsCheck.minutesAway}m.`);
+      console.log(`${execTag} Blocked by News Guard: ${trade.pair} has high-impact ${newsCheck.currency} event "${newsCheck.event}" scheduled in ${newsCheck.minutesAway}m.`);
       return { success: false, reason: `News Guard: High-impact ${newsCheck.currency} event (${newsCheck.event}) within ${newsCheck.minutesAway}m` };
     }
 
@@ -846,7 +876,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     if (liveSpreadCheck && typeof liveSpreadCheck.spread_pips === "number") {
       const armor = checkSundaySpreadArmor(trade.pair, liveSpreadCheck.spread_pips);
       if (armor.isLocked) {
-        console.log(`[EXNESS DEMO] Blocked by Spread Armor: ${armor.reason}`);
+        console.log(`${execTag} Blocked by Spread Armor: ${armor.reason}`);
         return { success: false, reason: armor.reason };
       }
     }
@@ -859,15 +889,22 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     });
     const todayLosses = todayClosedTrades.filter((t: any) => t.status === "Closed - LOSS" || (t.rrGained && t.rrGained < 0)).length;
     if (todayLosses >= 2) {
-      console.log(`[EXNESS DEMO] Blocked by Circuit Breaker: Daily loss ceiling reached (${todayLosses} losses today). Trading halted for today to protect capital.`);
+      console.log(`${execTag} Blocked by Circuit Breaker: Daily loss ceiling reached (${todayLosses} losses today). Trading halted for today to protect capital.`);
       return { success: false, reason: "Daily Circuit Breaker: Max 2 losses reached today" };
     }
 
     // ── GUARD 1: Active Position on Same Pair (Checked Across Both Brokers) ─────
-    const [openPositions, exnSnapshot] = await Promise.all([
-      getCapitalOpenPositions().catch(() => []),
-      exnessAdapter.getSnapshot().catch(() => ({ positions: [] }))
-    ]);
+    // FAIL-CLOSED: if we cannot read the broker's open positions we must NOT trade,
+    // otherwise concurrency / duplicate / cooldown guards silently pass on an outage.
+    let exnSnapshot: { positions: any[] };
+    try {
+      exnSnapshot = await exnessAdapter.getSnapshot() as any;
+    } catch (snapErr: any) {
+      console.log(`[EXNESS EXECUTION] Blocked (fail-closed): cannot read broker positions: ${snapErr?.message}`);
+      return { success: false, reason: "Fail-closed: broker positions unavailable" };
+    }
+    const capitalActive = !activeTradingConfig.disableCapitalSync && !!CAPITAL_API_KEY;
+    const openPositions: any[] = capitalActive ? await getCapitalOpenPositions() : [];
     const isAlreadyOpenOnCapital = openPositions.some(
       (p: any) => p.market && (p.market.epic === epic || p.market.symbol === trade.pair)
     );
@@ -876,7 +913,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       (p: any) => p.instrument === exnCleanInstrument
     );
     if (isAlreadyOpenOnCapital || isAlreadyOpenOnExness) {
-      console.log(`[EXNESS DEMO] Blocked: Active position on ${trade.pair} already open on broker.`);
+      console.log(`${execTag} Blocked: Active position on ${trade.pair} already open on broker.`);
       return { success: false, reason: "Active position already open on broker" };
     }
 
@@ -889,14 +926,20 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     let brokerDealsToday = 0;
     try {
       const startOfDayIso = new Date(`${todayStr}T00:00:00.000Z`).toISOString();
-      const brokerDeals = await exnessAdapter.getDealsHistory({ limit: 100, from: startOfDayIso }).catch(() => []);
+      const brokerDeals = await exnessAdapter.getDealsHistory({ limit: 100, from: startOfDayIso });
       const cleanInst = APEX_TO_EXNESS_MAP[trade.pair] || trade.pair.replace("/", "");
       brokerDealsToday = brokerDeals.filter((d: any) => d.instrument === cleanInst || d.instrument === `${cleanInst}c`).length;
-    } catch {}
+    } catch (dealsErr: any) {
+      // FAIL-CLOSED in real mode: unknown deal history means the daily cap cannot be verified.
+      if (!activeTradingConfig.isDemo && !exnessAdapter.getIsSimulationMode()) {
+        console.log(`[EXNESS EXECUTION] Blocked (fail-closed): cannot read broker deals: ${dealsErr?.message}`);
+        return { success: false, reason: "Fail-closed: broker deal history unavailable" };
+      }
+    }
 
     const totalPairTradesToday = Math.max(todayTradesOnPair.length, brokerDealsToday);
     if (totalPairTradesToday >= 1) {
-      console.log(`[EXNESS DEMO] Blocked: Daily frequency cap reached on ${trade.pair} (${totalPairTradesToday}/1 trade today).`);
+      console.log(`${execTag} Blocked: Daily frequency cap reached on ${trade.pair} (${totalPairTradesToday}/1 trade today).`);
       return { success: false, reason: `Daily frequency cap: Max 1 trade per pair per day (already executed ${totalPairTradesToday} trade today)` };
     }
 
@@ -905,14 +948,14 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     const entryCooldownMs = 30 * 60 * 1000;
     if (Date.now() - lastExec < entryCooldownMs) {
       const minsLeft = Math.ceil((entryCooldownMs - (Date.now() - lastExec)) / (60 * 1000));
-      console.log(`[EXNESS DEMO] Blocked: ${trade.pair} in entry cooldown (${minsLeft}m remaining).`);
+      console.log(`${execTag} Blocked: ${trade.pair} in entry cooldown (${minsLeft}m remaining).`);
       return { success: false, reason: `Entry cooldown active (${minsLeft}m remaining)` };
     }
 
     // Check broker closed deals directly for post-close / post-loss lockout
     try {
       const cleanInst = APEX_TO_EXNESS_MAP[trade.pair] || trade.pair.replace("/", "");
-      const brokerDeals = await exnessAdapter.getDealsHistory({ limit: 20 }).catch(() => []);
+      const brokerDeals = await exnessAdapter.getDealsHistory({ limit: 20 });
       const pairDeals = brokerDeals.filter((d: any) => d.instrument === cleanInst || d.instrument === `${cleanInst}c`);
       if (pairDeals.length > 0) {
         const latestDeal = pairDeals.sort((a: any, b: any) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime())[0];
@@ -925,7 +968,12 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
           return { success: false, reason: `Broker post-${isLoss ? "loss 2h" : "close 30m"} cooldown active (${minsLeft}m remaining)` };
         }
       }
-    } catch {}
+    } catch (cdErr: any) {
+      if (!activeTradingConfig.isDemo && !exnessAdapter.getIsSimulationMode()) {
+        console.log(`[EXNESS EXECUTION] Blocked (fail-closed): cannot verify cooldown: ${cdErr?.message}`);
+        return { success: false, reason: "Fail-closed: cannot verify broker cooldown" };
+      }
+    }
 
     const allPairTrades = loadTrades().filter((t: any) => t.pair === trade.pair && t.status && t.status.startsWith("Closed"));
     const lastClosedTrade = allPairTrades.sort((a: any, b: any) => {
@@ -942,7 +990,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
 
       if (timeSinceClose < requiredCooldownMs) {
         const minsLeft = Math.ceil((requiredCooldownMs - timeSinceClose) / (60 * 1000));
-        console.log(`[EXNESS DEMO] Blocked: ${trade.pair} in post-close cooldown (${minsLeft}m remaining, last was ${isLastLoss ? "LOSS (2h lock)" : "WIN"}).`);
+        console.log(`${execTag} Blocked: ${trade.pair} in post-close cooldown (${minsLeft}m remaining, last was ${isLastLoss ? "LOSS (2h lock)" : "WIN"}).`);
         return { success: false, reason: `Post-${isLastLoss ? "loss 2h" : "close 30m"} cooldown active (${minsLeft}m remaining)` };
       }
     }
@@ -976,7 +1024,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     const dayKey = todayStr;
     const setupHash = `${trade.pair}:${trade.direction}:${trade.entryPrice.toFixed(3)}:${dayKey}`;
     if (executedTradeHashes.has(setupHash)) {
-      console.log(`[EXNESS DEMO] Blocked: Duplicate setup hash already executed today (${setupHash}).`);
+      console.log(`${execTag} Blocked: Duplicate setup hash already executed today (${setupHash}).`);
       return { success: false, reason: "Duplicate setup already executed today" };
     }
 
@@ -989,7 +1037,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     let safeSl = trade.sl;
     if (rawStopDist < minBrokerStopDist) {
       safeSl = trade.direction === "BUY" ? trade.entryPrice - minBrokerStopDist : trade.entryPrice + minBrokerStopDist;
-      console.log(`[EXNESS DEMO] Adjusted tight stop from ${trade.sl} to broker-safe ${safeSl} (min ${minBrokerStopDist}).`);
+      console.log(`${execTag} Adjusted tight stop from ${trade.sl} to broker-safe ${safeSl} (min ${minBrokerStopDist}).`);
     }
     const stopLevel = Number(safeSl.toFixed(decDigits));
 
@@ -1063,7 +1111,9 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
         volume: dealLots,
         stopLossPrice: stopLevel,
         takeProfitPrice: profitLevel,
-        comment: `APEX SMC ${trade.grade}`
+        comment: `APEX SMC ${trade.grade}`,
+        // Same setup => same key, so a retried request cannot open a second position.
+        idempotencyKey: "apex-" + crypto.createHash("sha256").update(setupHash).digest("hex").slice(0, 32),
       });
       dealRef = ack.operationId || dealRef;
       console.log(`[EXNESS EXECUTION] 🔥 TRADE EXECUTED SUCCESSFULLY on Exness Trading API! OpID: ${dealRef}, ClientReqId: ${ack.clientRequestId}`);
@@ -1137,7 +1187,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
 
     return { success: true, dealReference: dealRef };
   } catch (err: any) {
-    console.error(`[EXNESS DEMO] Critical execution error on ${trade.pair}:`, err);
+    console.error(`${execTag} Critical execution error on ${trade.pair}:`, err);
     return { success: false, reason: err.message };
   } finally {
     isExecutionLockActive = false;
@@ -4345,10 +4395,10 @@ interface VirtualTrade {
   entryPrice: number;
   sl: number;
   tp1: number;
-  tp2: number;
-  tp3: number;
+  tp2?: number;
+  tp3?: number;
   initialSl: number;
-  status: "Open" | "Closed - WIN" | "Closed - LOSS";
+  status: "Open" | "Closed - WIN" | "Closed - LOSS" | "Closed - BE";
   updatedAt: string;
   breakevenTriggered: boolean;
   rrGained: number;
@@ -6700,6 +6750,17 @@ setInterval(async () => {
 // body field / ?secret= query, for convenience) to match ADMIN_SECRET (or CRON_SECRET).
 // FAIL-CLOSED: with ADMIN_SECRET and CRON_SECRET unset the server refuses mutations entirely.
 const ADMIN_SECRET = process.env.ADMIN_SECRET || process.env.CRON_SECRET || "";
+// ?secret= in the URL leaks into logs/history. Only honoured if explicitly enabled (cron pingers).
+const ALLOW_QUERY_SECRET = process.env.ALLOW_QUERY_SECRET === "true";
+function adminQuerySecret(req: any): unknown {
+  return ALLOW_QUERY_SECRET ? req.query?.secret : undefined;
+}
+function isAdminRequest(req: any): boolean {
+  const authHeader = req.headers?.["authorization"];
+  const bearer = typeof authHeader === "string" && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+  const provided = req.headers?.["x-admin-secret"] || req.headers?.["x-cron-secret"] || bearer || adminQuerySecret(req);
+  return secretMatches(provided);
+}
 // Classic-shadow episode tracking: pair+direction -> last fire epoch ms
 const classicEpisodes = new Map<string, number>();
 const MAX_DEVICE_TOKENS = 100;
@@ -6729,7 +6790,7 @@ function requireAdmin(req: any, res: any, next?: any): boolean {
   const providedSecret = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || req.headers["x-cron-secret"]))
     || bearerToken
     || (req.body && req.body.adminSecret)
-    || req.query?.secret;
+    || adminQuerySecret(req);
 
   if (!providedSecret || !secretMatches(providedSecret)) {
     console.warn(`[AUTH FAILED] Admin access attempt from IP: ${req.ip || req.socket?.remoteAddress} (${req.method} ${req.path})`);
@@ -6759,7 +6820,7 @@ const adminLimiter = rateLimit({
     const provided = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || req.headers["x-cron-secret"]))
       || bearerToken
       || (req.body && req.body.adminSecret)
-      || req.query?.secret;
+      || adminQuerySecret(req);
     return secretMatches(provided);
   },
   keyGenerator: (req) => req.ip || req.socket?.remoteAddress || "unknown",
@@ -6891,7 +6952,7 @@ app.all(["/api/cron/trigger"], cronLimiter, async (req, res) => {
   
   const providedSecret = (req.headers && (req.headers["x-cron-secret"] || req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"]))
     || bearerToken
-    || req.query?.secret;
+    || adminQuerySecret(req);
   const configuredSecret = process.env.CRON_SECRET || process.env.ADMIN_SECRET;
 
   if (configuredSecret) {
@@ -9280,6 +9341,16 @@ app.get("/api/confluence/:pair", async (req, res) => {
 
 // ── Unified Primary Broker Execution & Management Endpoints (Exness Primary) ──
 app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
+  // Balance / equity / open positions are private. Without the admin secret return only non-financial status.
+  if (!isAdminRequest(req)) {
+    return res.json({
+      autoTradingEnabled,
+      tradingMode: activeTradingConfig.tradingMode,
+      isDemo: activeTradingConfig.isDemo,
+      restricted: true,
+      message: "Sign in with the admin secret to view account data.",
+    });
+  }
   try {
     const [exnSnapshot, exnAccount, capOpenPositions, capBalance] = await Promise.all([
       exnessAdapter.getSnapshot().catch(() => null),
@@ -9451,6 +9522,7 @@ app.get("/api/broker/verify-live", async (req, res) => {
 app.post(["/api/capital/toggle-auto", "/api/broker/toggle-auto"], (req, res) => {
   if (!requireAdmin(req, res)) return;
   autoTradingEnabled = !autoTradingEnabled;
+  saveAutoTradingState(autoTradingEnabled);
   console.log(`[EXNESS EXECUTION] Auto-trading toggled: ${autoTradingEnabled ? "ACTIVE (ON)" : "DISABLED (OFF)"} (Mode: ${activeTradingConfig.tradingMode.toUpperCase()})`);
   res.json({ success: true, autoTradingEnabled });
 });
@@ -9730,6 +9802,9 @@ process.on("unhandledRejection", (reason, promise) => {
 
 process.on("uncaughtException", (error) => {
   console.error("[FATAL ERROR] Uncaught Exception:", error.stack || error);
+  // The process is in an unknown state. Exit so the host restarts it cleanly
+  // (auto-trading comes back OFF unless its saved state says otherwise).
+  setTimeout(() => process.exit(1), 500);
 });
 
 console.log("[SECURITY] Global error handlers and process traps installed");

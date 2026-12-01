@@ -54,6 +54,7 @@ export interface TradeDetailRecord {
   fillDriftAtr?: number;
   dollarPnl?: number;
   breakevenTriggered?: boolean;
+  broker?: string;
 }
 
 export interface ForensicTradeDetailProps {

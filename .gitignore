@@ -16,3 +16,9 @@ keystore_pw.txt
 replay/data/
 replay/data_longterm/
 __pycache__/
+
+# Signing keys / local state (never commit)
+*.keystore
+*.jks
+auto_trading_state.json
+android/app/google-services.json.bak
