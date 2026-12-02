@@ -4612,7 +4612,10 @@ async function hydrateMemoryFromDatabase() {
         closePrice: 210.962,
         closeTimestamp: "2026-10-19T11:43:20.508Z",
         closeReason: "TP1",
-        dealReference: "00000000-6be8-0767-047a-f4b00055311e"
+        dealReference: "00000000-6be8-0767-047a-f4b00055311e",
+        broker: "capital",
+        size: 1.0,
+        unitLabel: "units"
       };
       tradesMemory.push(gbpTrade);
       console.log(`[RECONCILIATION] Added Capital.com broker trade ${gbpTrade.id} (GBP/JPY BUY @ 210.556 -> 210.962, +1.74R / +$44.91 USD).`);
@@ -5004,6 +5007,9 @@ async function syncClosedBrokerTrades() {
         existingTrade.dealReference = posId;
         existingTrade.entryPrice = entryPrice;
         existingTrade.closePrice = closePrice;
+        existingTrade.size = activeCloseDeal.volume || entryDeal.volume || existingTrade.size || 0.01;
+        existingTrade.unitLabel = "lots";
+        existingTrade.broker = "exness";
         existingTrade.timestamp = entryDeal.eventTime || existingTrade.timestamp;
         existingTrade.closeTimestamp = activeCloseDeal.eventTime;
         (existingTrade as any).realBrokerCashPnl = safeCashPnl;
@@ -5039,7 +5045,7 @@ async function syncClosedBrokerTrades() {
           rawR: calculatedR,
           dealReference: posId,
           broker: "exness",
-          size: activeCloseDeal.volume || 0.01,
+          size: activeCloseDeal.volume || entryDeal.volume || 0.01,
           unitLabel: "lots",
           closeReason,
           closedBy,
@@ -7148,10 +7154,18 @@ app.get("/api/performance/stats", async (req, res) => {
 
     const sequence = sortedClosed.slice(-20).map((t) => (t.status === "Closed - WIN" ? "🟢" : "🔴"));
 
+    // Active broker trades (both open and closed)
+    const activeBrokerTrades = activeTradingConfig.disableCapitalSync
+      ? trades.filter((t) => t.broker === "exness" || String(t.id).startsWith("vtrade_exn_"))
+      : trades;
+    const activeCleanTrades = activeTradingConfig.disableCapitalSync
+      ? cleanTrades.filter((t) => t.broker === "exness" || String(t.id).startsWith("vtrade_exn_"))
+      : cleanTrades;
+
     // Clean-sample accounting
     const boundaryMs = new Date(CLEAN_SAMPLE_SINCE).getTime();
     const sampleClosed = closedTrades.filter((t) => new Date(t.timestamp).getTime() >= boundaryMs);
-    const sampleOpen = cleanTrades.filter((t) => t.status === "Open" && new Date(t.timestamp).getTime() >= boundaryMs);
+    const sampleOpen = activeCleanTrades.filter((t) => t.status === "Open" && new Date(t.timestamp).getTime() >= boundaryMs);
     const sampleWins = sampleClosed.filter((t) => t.status === "Closed - WIN").length;
     const sampleRSum = sampleClosed.reduce((s, t) => s + (t.rrGained || 0), 0);
     const driftTrades = sampleClosed.filter((t: any) => typeof t.fillDriftAtr === "number");
@@ -7162,7 +7176,7 @@ app.get("/api/performance/stats", async (req, res) => {
     res.json({
       winRate: Number(winRate.toFixed(1)),
       winLossText: `${winRate.toFixed(1)}% (${totalWins}W / ${totalLosses}L)`,
-      totalTrades: cleanTrades.length,
+      totalTrades: activeCleanTrades.length,
       totalClosed,
       totalWins,
       totalLosses,
@@ -7184,7 +7198,7 @@ app.get("/api/performance/stats", async (req, res) => {
           status: "Archived & Preserved",
         }
       },
-      trades: [...trades].reverse(), // full history incl. flagged
+      trades: [...activeBrokerTrades].reverse(), // Active broker trades only!
       flaggedTrades: flagged.map((t: any) => ({ id: t.id, pair: t.pair, dataQuality: t.dataQuality, note: t.dataQualityNote || "" })),
       sample: {
         since: CLEAN_SAMPLE_SINCE,

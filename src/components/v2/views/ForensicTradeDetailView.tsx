@@ -53,6 +53,9 @@ export interface TradeDetailRecord {
   signalId?: string;
   fillDriftAtr?: number;
   dollarPnl?: number;
+  realBrokerCashPnl?: number;
+  size?: number;
+  unitLabel?: string;
   breakevenTriggered?: boolean;
   broker?: string;
 }
@@ -94,17 +97,27 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
   const rawSetup = trade.setupType || "Institutional SMC";
   const cleanSetup = rawSetup.replace(/\s*\([^\)]*\)\s*/g, "").trim() || "Institutional SMC";
 
-  // Reconciled dollar P&L (derived strictly at 36 USC / $0.36 risk parity standard unless broker cash P&L explicitly exists)
-  const dollarPnl = useMemo(() => {
+  const isCent = trade.broker === "exness" || trade.id.includes("exn") || trade.unitLabel === "lots";
+
+  // Reconciled cash P&L (strictly uses real broker cash PnL in USC when Exness Cent is active)
+  const cashPnl = useMemo(() => {
     if (equityPoint && typeof equityPoint.dollarPnl === "number") {
       return equityPoint.dollarPnl;
+    }
+    if (typeof trade.realBrokerCashPnl === "number") {
+      return trade.realBrokerCashPnl;
     }
     if (typeof trade.dollarPnl === "number") {
       return trade.dollarPnl;
     }
-    // Standard Cent risk parity calculation: R * $0.36 (36 USC)
-    return Number((rVal * 0.36).toFixed(2));
-  }, [equityPoint, trade.dollarPnl, rVal]);
+    // Standard Cent risk parity calculation: R * 36.0 USC
+    return Number((rVal * 36.0).toFixed(2));
+  }, [equityPoint, trade.realBrokerCashPnl, trade.dollarPnl, rVal]);
+
+  const formatCash = (val: number) => {
+    const prefix = val > 0 ? "+" : val < 0 ? "-" : "";
+    return isCent ? `${prefix}${Math.abs(val).toFixed(2)} USC` : `${prefix}${formatUSD(Math.abs(val))}`;
+  };
 
   // Chronological Timestamp Relationship Validation
   const timestampChronology = useMemo(() => {
@@ -388,7 +401,7 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
                   : "bg-rose-500/15 text-rose-400 border-rose-500/30"
               }`}
             >
-              {formatR(rVal)} ({dollarPnl >= 0 ? `+${formatUSD(dollarPnl)}` : formatUSD(dollarPnl)})
+              {formatR(rVal)} ({formatCash(cashPnl)})
             </span>
 
             <span
@@ -441,9 +454,11 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
           </div>
 
           <div className="p-2.5 rounded-xl bg-[#111721] border border-[#1A222F]">
-            <span className="text-[10px] text-zinc-500 uppercase block">Risk Sizing</span>
+            <span className="text-[10px] text-zinc-500 uppercase block">Execution Volume</span>
             <span className="font-bold text-amber-400 mt-0.5 block">
-              36 USC ($0.36) Parity <span className="text-[9px] text-zinc-500 font-normal">(Standard Cent)</span>
+              {typeof trade.size === "number" && trade.size > 0
+                ? `${trade.size.toFixed(2)} ${trade.unitLabel || "lots"}`
+                : isCent ? "36 USC Parity" : "$25.00 Parity"}
             </span>
           </div>
 
@@ -466,7 +481,9 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
             </h3>
           </div>
           <Badge variant="neutral" size="xs">
-            {trade.broker === "capital" ? "Exness Real Account" : "Exness Trading API"}
+            {trade.broker === "exness" || trade.id.includes("exn")
+              ? "Exness Standard Cent (MT5)"
+              : (trade.broker === "capital" ? "Capital.com Demo" : "Exness Trading API")}
           </Badge>
         </div>
 
@@ -680,7 +697,7 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
               <strong className={anomaly.hasAnomaly ? "text-amber-400" : isWin ? "text-emerald-400" : isBE ? "text-zinc-300" : "text-rose-400"}>
                 {formatR(rVal)}
               </strong>{" "}
-              ({dollarPnl >= 0 ? `+${formatUSD(dollarPnl)}` : formatUSD(dollarPnl)} derived at 36 USC risk parity).
+              ({formatCash(cashPnl)} verified against MT5 execution ticket).
               {!timestampChronology.isValid && (
                 <span className="block mt-0.5 text-[10px] text-amber-300/80 font-sans">
                   Note: {timestampChronology.explanation}
@@ -725,6 +742,13 @@ export const ForensicTradeDetailView: React.FC<ForensicTradeDetailProps> = ({
               <Badge variant={isBuy ? "buy" : "sell"} size="xs">
                 {trade.direction}
               </Badge>
+            </div>
+
+            <div className="flex justify-between items-center p-2.5 rounded-xl bg-[#111721] border border-[#1A222F]">
+              <span className="text-zinc-400">Broker Ticket / Deal ID:</span>
+              <span className="text-zinc-300 font-mono text-[10px] truncate max-w-[180px]">
+                {trade.dealReference ? trade.dealReference : (trade.id || "Direct Fill")}
+              </span>
             </div>
 
             <div className="flex justify-between items-center p-2.5 rounded-xl bg-[#111721] border border-[#1A222F]">

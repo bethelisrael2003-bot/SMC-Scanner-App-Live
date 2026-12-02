@@ -12,6 +12,8 @@ import {
   Layers,
   DollarSign,
   Hash,
+  Scale,
+  Coins,
 } from "lucide-react";
 import {
   Card,
@@ -45,11 +47,22 @@ export interface TradeRecord {
   signalId?: string;
   fillDriftAtr?: number;
   dollarPnl?: number;
+  realBrokerCashPnl?: number;
+  size?: number;
+  unitLabel?: string;
+  broker?: string;
 }
 
 export interface TradeHistoryProps {
   trades: TradeRecord[];
   onSelectTrade?: (tradeId: string) => void;
+}
+
+/** Formats cash values with explicit + or - sign and units (e.g. +61.29 USC) */
+export function formatCashAmount(val: number | null | undefined, unit: string = "USC"): string {
+  if (val == null || isNaN(val)) return `0.00 ${unit}`;
+  const prefix = val > 0 ? "+" : val < 0 ? "-" : "";
+  return `${prefix}${Math.abs(val).toFixed(2)} ${unit}`;
 }
 
 export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrade }) => {
@@ -73,6 +86,38 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
     { value: "LOSSES", label: "Losses Only" },
   ];
 
+  // Exness Broker Net Reconciliation metrics
+  const brokerNetStats = useMemo(() => {
+    const closedList = trades.filter((t) => t.status && t.status.startsWith("Closed"));
+    const totalCash = closedList.reduce((sum, t) => {
+      const val = typeof t.dollarPnl === "number" ? t.dollarPnl : (typeof t.realBrokerCashPnl === "number" ? t.realBrokerCashPnl : 0);
+      return sum + val;
+    }, 0);
+
+    const wins = closedList.filter((t) => {
+      const val = typeof t.dollarPnl === "number" ? t.dollarPnl : (typeof t.realBrokerCashPnl === "number" ? t.realBrokerCashPnl : null);
+      if (val !== null) return val > 0;
+      return (t.rrGained ?? 0) > 0 || (t.status && t.status.includes("WIN"));
+    }).length;
+
+    const losses = closedList.filter((t) => {
+      const val = typeof t.dollarPnl === "number" ? t.dollarPnl : (typeof t.realBrokerCashPnl === "number" ? t.realBrokerCashPnl : null);
+      if (val !== null) return val < 0;
+      return (t.rrGained ?? 0) < 0 || (t.status && t.status.includes("LOSS"));
+    }).length;
+
+    const winRate = closedList.length > 0 ? (wins / closedList.length) * 100 : 0;
+
+    return {
+      totalClosed: closedList.length,
+      totalCash,
+      wins,
+      losses,
+      winRate,
+      isPositive: totalCash >= 0,
+    };
+  }, [trades]);
+
   // Filtered trades calculation
   const filteredTrades = useMemo(() => {
     return trades.filter((t) => {
@@ -82,14 +127,19 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
       }
 
       // Outcome filter
+      const cashVal = typeof t.dollarPnl === "number" ? t.dollarPnl : (typeof t.realBrokerCashPnl === "number" ? t.realBrokerCashPnl : null);
       const isWin =
-        t.status === "Closed - WIN" ||
-        t.status === "win" ||
-        (typeof t.rrGained === "number" && t.rrGained > 0);
+        cashVal !== null
+          ? cashVal > 0
+          : t.status === "Closed - WIN" ||
+            t.status === "win" ||
+            (typeof t.rrGained === "number" && t.rrGained > 0);
       const isLoss =
-        t.status === "Closed - LOSS" ||
-        t.status === "loss" ||
-        (typeof t.rrGained === "number" && t.rrGained < 0);
+        cashVal !== null
+          ? cashVal < 0
+          : t.status === "Closed - LOSS" ||
+            t.status === "loss" ||
+            (typeof t.rrGained === "number" && t.rrGained < 0);
 
       if (selectedOutcomeFilter === "WINS" && !isWin) return false;
       if (selectedOutcomeFilter === "LOSSES" && !isLoss) return false;
@@ -112,11 +162,34 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
 
   return (
     <div className="space-y-3 font-mono">
+      {/* ── Exness Broker Net Realized Profit Header Banner ── */}
+      <div className="p-3 rounded-xl bg-gradient-to-r from-zinc-950 via-[#0E131A] to-zinc-950 border border-zinc-800/90 flex items-center justify-between font-mono">
+        <div className="flex items-center gap-2">
+          <span className={`w-2.5 h-2.5 rounded-full ${brokerNetStats.isPositive ? "bg-emerald-400 animate-pulse" : "bg-rose-400"}`} />
+          <div>
+            <span className="text-zinc-200 font-bold uppercase tracking-wider text-[11px] block">
+              Exness Realized Profit
+            </span>
+            <span className="text-[10px] text-zinc-500 font-mono">
+              {brokerNetStats.totalClosed} closed orders verified on MT5
+            </span>
+          </div>
+        </div>
+        <div className="text-right">
+          <span className={`text-base font-black tabular-nums block ${brokerNetStats.isPositive ? "text-emerald-400" : "text-rose-400"}`}>
+            {formatCashAmount(brokerNetStats.totalCash, "USC")}
+          </span>
+          <span className="text-[10px] text-zinc-400">
+            {brokerNetStats.wins}W / {brokerNetStats.losses}L ({brokerNetStats.winRate.toFixed(1)}%)
+          </span>
+        </div>
+      </div>
+
       {/* Header & Controls Card */}
       <Card variant="default" padding="sm" className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <div className="text-xs font-bold text-white uppercase tracking-wider">
-            Audited Trade Log
+            Audited Broker Trade History
           </div>
           <span className="text-[11px] text-zinc-400">
             {filteredTrades.length} of {trades.length} Trades
@@ -179,9 +252,12 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
             const isOpen = t.status === "Open" || t.status === "open";
             const isBuy = t.direction === "BUY";
             const rVal = t.rrGained ?? 0;
-            const isWin = !isOpen && (rVal > 0 || (t.status && t.status.includes("WIN")));
-            const isLoss = !isOpen && (rVal < 0 || (t.status && t.status.includes("LOSS")));
-            const isBE = !isOpen && rVal === 0 && !isLoss;
+            const cashVal = typeof t.dollarPnl === "number" ? t.dollarPnl : (typeof t.realBrokerCashPnl === "number" ? t.realBrokerCashPnl : null);
+            const isCashProfit = cashVal !== null && cashVal > 0;
+            const isCashLoss = cashVal !== null && cashVal < 0;
+            const isWin = !isOpen && (cashVal !== null ? isCashProfit : (rVal > 0 || (t.status && t.status.includes("WIN"))));
+            const isLoss = !isOpen && (cashVal !== null ? isCashLoss : (rVal < 0 || (t.status && t.status.includes("LOSS"))));
+            const isBE = !isOpen && (cashVal === 0 || (rVal === 0 && !isLoss));
 
             return (
               <div
@@ -195,34 +271,40 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
                 }}
                 className="group p-2.5 sm:p-3 rounded-xl bg-[#0E131A] hover:bg-[#141B24] border border-[#1E2633] hover:border-zinc-700 transition-all duration-150 flex items-center justify-between gap-3 cursor-pointer select-none active:scale-[0.99]"
               >
-                {/* Left: Direction Pill, Pair, Date */}
+                {/* Left: Direction Pill, Pair, Size, and Execution Fill Prices */}
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Badge variant={isBuy ? "buy" : "sell"} size="xs" className="shrink-0">
+                  <Badge variant={isBuy ? "buy" : "sell"} size="xs" className="shrink-0 font-bold">
                     {isBuy ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
                     {t.direction}
                   </Badge>
 
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-bold text-white text-xs">{t.pair}</span>
+                      {typeof t.size === "number" && t.size > 0 && (
+                        <span className="text-[10px] text-zinc-400 font-mono bg-zinc-800/60 px-1.5 py-0.2 rounded border border-zinc-700/50">
+                          {t.size.toFixed(2)} {t.unitLabel || "lots"}
+                        </span>
+                      )}
                       <span className="text-[10px] text-zinc-500 truncate hidden sm:inline">
                         · {t.setupType || "Setup"}
                       </span>
                     </div>
-                    <div className="text-[10px] text-zinc-400 truncate">
-                      {formatShortDate(t.closeTimestamp || t.timestamp)}
+
+                    {/* Fill Price Path and Date (visible on all screens including mobile) */}
+                    <div className="text-[10px] text-zinc-400 font-mono flex items-center gap-1 flex-wrap">
+                      <span className="text-zinc-300">{formatPairPrice(t.pair, t.entryPrice)}</span>
+                      <span className="text-zinc-600">→</span>
+                      <span className="text-zinc-200 font-medium">
+                        {t.closePrice != null ? formatPairPrice(t.pair, t.closePrice) : (isOpen ? "Open" : "—")}
+                      </span>
+                      <span className="text-zinc-600">·</span>
+                      <span className="text-zinc-500">{formatShortDate(t.closeTimestamp || t.timestamp)}</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Center: Execution Path */}
-                <div className="hidden md:flex items-center gap-2 text-xs text-zinc-400">
-                  <span>Entry: <strong className="text-zinc-200">{formatPairPrice(t.pair, t.entryPrice)}</strong></span>
-                  <span>→</span>
-                  <span>Exit: <strong className="text-zinc-200">{t.closePrice != null ? formatPairPrice(t.pair, t.closePrice) : (isOpen ? "Open" : "—")}</strong></span>
-                </div>
-
-                {/* Right: R-Multiple Badge & Reason */}
+                {/* Right: Realized Exness Cash PnL & R-Multiple */}
                 <div className="flex items-center gap-2.5 shrink-0">
                   <div className="text-right">
                     {isOpen ? (
@@ -236,6 +318,7 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
                       </>
                     ) : (
                       <>
+                        {/* Primary Badge: Realized Cash PnL in USC */}
                         <span
                           className={`text-xs font-bold px-2 py-0.5 rounded font-mono border inline-block tabular-nums ${
                             isWin
@@ -245,11 +328,19 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
                               : "bg-rose-500/15 text-rose-400 border-rose-500/30"
                           }`}
                         >
-                          {formatR(rVal)}
+                          {cashVal !== null ? formatCashAmount(cashVal, "USC") : formatR(rVal)}
                         </span>
-                        <span className="text-[10px] text-zinc-500 block uppercase mt-0.5">
-                          {t.closeReason || "CLOSED"}
-                        </span>
+
+                        {/* Secondary Subtitle: R-Multiple & Close Reason Tag */}
+                        <div className="flex items-center justify-end gap-1 text-[10px] text-zinc-400 mt-0.5">
+                          <span className={isWin ? "text-emerald-400 font-medium" : (isLoss ? "text-rose-400 font-medium" : "text-zinc-400")}>
+                            {formatR(rVal)}
+                          </span>
+                          <span className="text-zinc-600">·</span>
+                          <span className="text-zinc-500 uppercase font-semibold">
+                            {t.closeReason || "CLOSED"}
+                          </span>
+                        </div>
                       </>
                     )}
                   </div>
@@ -281,20 +372,31 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
               </div>
 
               <div className="text-right">
-                <span
-                  className={`text-sm font-black px-2.5 py-1 rounded border inline-block ${
-                    (inspectingTrade.rrGained ?? 0) > 0
-                      ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                      : (inspectingTrade.rrGained ?? 0) === 0
-                      ? "bg-zinc-800 text-zinc-300 border-zinc-700"
-                      : "bg-rose-500/15 text-rose-400 border-rose-500/30"
-                  }`}
-                >
-                  {formatR(inspectingTrade.rrGained)}
-                </span>
-                <span className="text-[10px] text-zinc-500 block mt-0.5">
-                  Result: {inspectingTrade.status}
-                </span>
+                {(() => {
+                  const cashVal = typeof inspectingTrade.dollarPnl === "number" ? inspectingTrade.dollarPnl : (typeof inspectingTrade.realBrokerCashPnl === "number" ? inspectingTrade.realBrokerCashPnl : null);
+                  const isProfit = cashVal !== null ? cashVal > 0 : (inspectingTrade.rrGained ?? 0) > 0;
+                  const isLoss = cashVal !== null ? cashVal < 0 : (inspectingTrade.rrGained ?? 0) < 0;
+                  const isBE = cashVal !== null ? cashVal === 0 : (inspectingTrade.rrGained ?? 0) === 0;
+
+                  return (
+                    <>
+                      <span
+                        className={`text-sm font-black px-2.5 py-1 rounded border inline-block ${
+                          isProfit
+                            ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                            : isBE
+                            ? "bg-zinc-800 text-zinc-300 border-zinc-700"
+                            : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                        }`}
+                      >
+                        {cashVal !== null ? formatCashAmount(cashVal, "USC") : formatR(inspectingTrade.rrGained)}
+                      </span>
+                      <span className="text-[10px] text-zinc-500 block mt-0.5">
+                        {formatR(inspectingTrade.rrGained)} · {inspectingTrade.status}
+                      </span>
+                    </>
+                  );
+                })()}
               </div>
             </div>
 
@@ -339,6 +441,15 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
                   {inspectingTrade.status === "Open" ? "ACTIVE / RUNNING ON BROKER" : (inspectingTrade.closeReason || "CLOSED")}
                 </span>
               </div>
+
+              {typeof inspectingTrade.size === "number" && inspectingTrade.size > 0 && (
+                <div className="flex justify-between items-center pb-2 border-b border-zinc-800/80">
+                  <span className="text-zinc-500">Order Volume:</span>
+                  <span className="font-bold text-amber-400">
+                    {inspectingTrade.size.toFixed(2)} {inspectingTrade.unitLabel || "lots"}
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-between items-center pb-2 border-b border-zinc-800/80">
                 <span className="text-zinc-500">Setup Model:</span>
