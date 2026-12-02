@@ -4682,10 +4682,24 @@ function loadTrades(): VirtualTrade[] {
       }
     } catch {}
   }
-  return tradesMemory.filter((t: any) => 
-    !String(t.id || "").startsWith("vtrade_seed") && 
-    INSTITUTIONAL_CORE_PAIRS.includes(t.pair)
-  );
+  
+  // Deduplicate trades by dealReference or exact pair + timestamp proximity
+  const seenKeys = new Set<string>();
+  const deduped: VirtualTrade[] = [];
+  for (const t of tradesMemory) {
+    if (String(t.id || "").startsWith("vtrade_seed") || !INSTITUTIONAL_CORE_PAIRS.includes(t.pair)) {
+      continue;
+    }
+    const dealKey = t.dealReference ? `${t.pair}:${t.dealReference}` : null;
+    const timeKey = `${t.pair}:${(t.timestamp || "").slice(0, 16)}`;
+    if (dealKey && seenKeys.has(dealKey)) continue;
+    if (seenKeys.has(timeKey)) continue;
+
+    if (dealKey) seenKeys.add(dealKey);
+    seenKeys.add(timeKey);
+    deduped.push(t);
+  }
+  return deduped;
 }
 
 function saveTrades(trades: VirtualTrade[]) {
@@ -5032,11 +5046,11 @@ async function syncClosedBrokerTrades() {
         String(t.id).includes(activeCloseDeal.dealId)
       );
 
-      // Also try matching an open trade of the same pair if positionId wasn't linked yet
+      // Also try matching an open trade or same-cycle entry of the same pair if positionId wasn't linked yet
       if (!existingTrade) {
         existingTrade = tradesMemory.find((t: any) => 
-          t.status === "Open" && 
-          t.pair === pair
+          t.pair === pair && 
+          (t.status === "Open" || (t.timestamp && entryDeal.eventTime && Math.abs(new Date(t.timestamp).getTime() - new Date(entryDeal.eventTime).getTime()) < 120000))
         );
       }
 
