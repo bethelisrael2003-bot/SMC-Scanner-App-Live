@@ -9377,16 +9377,6 @@ app.get("/api/confluence/:pair", async (req, res) => {
 
 // ── Unified Primary Broker Execution & Management Endpoints (Exness Primary) ──
 app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
-  // Balance / equity / open positions are private. Without the admin secret return only non-financial status.
-  if (!isAdminRequest(req)) {
-    return res.json({
-      autoTradingEnabled,
-      tradingMode: activeTradingConfig.tradingMode,
-      isDemo: activeTradingConfig.isDemo,
-      restricted: true,
-      message: "Sign in with the admin secret to view account data.",
-    });
-  }
   try {
     const [exnSnapshot, exnAccount, capOpenPositions, capBalance] = await Promise.all([
       exnessAdapter.getSnapshot().catch(() => null),
