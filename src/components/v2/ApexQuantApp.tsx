@@ -474,61 +474,63 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
   return (
     <div className="min-h-screen bg-[#080B10] text-zinc-100 flex flex-col font-sans select-none pb-36">
       {/* ── Top Executive Header Bar ──────────────────────────────── */}
-      <header className="sticky top-0 z-40 bg-[#080B10]/95 backdrop-blur-md border-b border-zinc-800/80 px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 select-none">
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+      <header className="sticky top-0 z-40 bg-[#080B10]/95 backdrop-blur-md border-b border-zinc-800/80 px-2.5 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-1.5 sm:gap-3 select-none max-w-full overflow-hidden">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
           {viewStack.length > 0 ? (
             <button
               onClick={() => window.history.back()}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-all cursor-pointer font-mono text-xs shrink-0"
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-all cursor-pointer font-mono text-xs shrink-0"
               title="Return to previous view"
             >
               <ChevronLeft className="w-4 h-4 text-emerald-400" />
-              <span className="font-semibold">Back</span>
+              <span className="font-semibold text-[11px] sm:text-xs">Back</span>
             </button>
           ) : (
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <span className="font-mono font-black text-white text-base tracking-tight whitespace-nowrap inline-block shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <span className="font-mono font-black text-white text-sm sm:text-base tracking-tight whitespace-nowrap inline-block shrink-0">
                 APEX
               </span>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 font-semibold border border-zinc-700/60 whitespace-nowrap shrink-0">
+              <span className="text-[9px] sm:text-[10px] font-mono px-1 sm:px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 font-semibold border border-zinc-700/60 whitespace-nowrap shrink-0">
                 PRO v4.5
               </span>
             </div>
           )}
 
-          <div className="hidden sm:flex items-center gap-1.5 text-xs font-mono text-zinc-400 pl-2 border-l border-zinc-800 shrink-0">
+          <div className="hidden md:flex items-center gap-1.5 text-xs font-mono text-zinc-400 pl-2 border-l border-zinc-800 shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>{capitalStatus?.broker || "Exness Real (Standard Cent)"}</span>
+            <span className="truncate max-w-[140px]">{capitalStatus?.broker || "Exness Real (Cent)"}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Dual Clock */}
-          <div className="hidden md:flex items-center gap-2 text-xs font-mono text-zinc-400 bg-zinc-900/60 px-2.5 py-1 rounded-lg border border-zinc-800">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
+          {/* Dual Clock (visible on desktop) */}
+          <div className="hidden lg:flex items-center gap-2 text-xs font-mono text-zinc-400 bg-zinc-900/60 px-2.5 py-1 rounded-lg border border-zinc-800 shrink-0">
             <span>{utcTime || "UTC"}</span>
             <span className="text-zinc-600">·</span>
             <span className="text-zinc-300 font-medium">{watTime || "WAT"}</span>
           </div>
 
-          {/* Account Balance Chip (100% Dynamic) */}
-          <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 font-mono text-xs whitespace-nowrap shrink-0">
-            <span className="text-zinc-400 text-[10px] uppercase tracking-wider font-semibold whitespace-nowrap shrink-0">
+          {/* Account Balance Chip (Responsive & Compact) */}
+          <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 font-mono text-[11px] sm:text-xs whitespace-nowrap shrink-0">
+            <span className="text-zinc-400 text-[9px] sm:text-[10px] uppercase tracking-wider font-semibold">
               EQUITY
             </span>
-            <span className="font-bold text-white whitespace-nowrap tabular-nums shrink-0">
-              {liveBalance.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} USC
+            <span className="font-bold text-white tabular-nums">
+              {liveBalance.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} <span className="text-[9px] sm:text-[10px] text-zinc-400 font-normal">USC</span>
             </span>
-            <span className={`text-[10px] font-semibold whitespace-nowrap tabular-nums shrink-0 ${balanceDelta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-              ({balanceDelta >= 0 ? `+${balanceDelta.toFixed(1)}` : `-${Math.abs(balanceDelta).toFixed(1)}`} USC · ${(liveBalance / 100).toFixed(2)})
+            <span className={`text-[9px] sm:text-[10px] font-semibold tabular-nums ${balanceDelta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+              ({balanceDelta >= 0 ? `+${balanceDelta.toFixed(1)}` : `-${Math.abs(balanceDelta).toFixed(1)}`}
+              <span className="hidden sm:inline"> USC · ${(liveBalance / 100).toFixed(2)}</span>)
             </span>
           </div>
 
-          {/* Quick Refresh */}
+          {/* Quick Refresh (ALWAYS VISIBLE & ANCHORED) */}
           <button
             onClick={fetchAllData}
             disabled={loading}
-            className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-all cursor-pointer shrink-0"
+            className="p-1.5 sm:p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-all cursor-pointer shrink-0 active:scale-95"
             title="Scan market"
+            aria-label="Refresh data"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-emerald-400" : ""}`} />
           </button>
@@ -536,23 +538,25 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
       </header>
 
       {/* ── Institutional System Status Ribbon ─────────────────────── */}
-      <div className="bg-zinc-950/80 border-b border-zinc-800/60 px-4 py-2 flex flex-wrap items-center justify-between text-xs font-mono gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <Radio className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
-          <span className="truncate text-zinc-300">
-            {briefingData?.briefingPhase || "Active Market Session · Capital Protected with 36 USC (3.0%) Risk Parity"}
-          </span>
-        </div>
+      <div className="bg-zinc-950/90 border-b border-zinc-800/60 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-mono select-none">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Radio className="w-3.5 h-3.5 shrink-0 text-emerald-400 animate-pulse" />
+            <span className="text-zinc-300 text-[11px] sm:text-xs truncate font-medium">
+              {briefingData?.briefingPhase || "Active Market Session · 36 USC (3.0%) Risk Parity"}
+            </span>
+          </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-900 text-emerald-400 border border-zinc-800 font-semibold flex items-center gap-1">
-            <ShieldCheck className="w-3 h-3" />
-            Spread Armor: Armed
-          </span>
-          <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-900 text-cyan-400 border border-zinc-800 font-semibold flex items-center gap-1">
-            <Lock className="w-3 h-3" />
-            News Lockout: Active
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0 self-start sm:self-auto">
+            <span className="text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 rounded bg-zinc-900 text-emerald-400 border border-zinc-800 font-semibold flex items-center gap-1 whitespace-nowrap">
+              <ShieldCheck className="w-3 h-3" />
+              Armor: Safe
+            </span>
+            <span className="text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 rounded bg-zinc-900 text-cyan-400 border border-zinc-800 font-semibold flex items-center gap-1 whitespace-nowrap">
+              <Lock className="w-3 h-3" />
+              News: Safe
+            </span>
+          </div>
         </div>
       </div>
 
