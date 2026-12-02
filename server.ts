@@ -540,10 +540,12 @@ function loadAutoTradingState(): boolean {
       return JSON.parse(fs.readFileSync(AUTO_STATE_FILE, "utf-8")).enabled === true;
     }
   } catch (err) {
-    console.warn("[AUTO-TRADING] Could not read saved state, defaulting to OFF:", err);
-    return false;
+    console.warn("[AUTO-TRADING] Could not read saved state, defaulting to config fallback:", err);
   }
-  return process.env.AUTO_TRADING_DEFAULT === "true";
+  if (process.env.AUTO_TRADING_DEFAULT !== undefined) {
+    return process.env.AUTO_TRADING_DEFAULT === "true";
+  }
+  return activeTradingConfig?.autoTradingEnabled ?? true;
 }
 function saveAutoTradingState(enabled: boolean): void {
   try {
@@ -8010,6 +8012,37 @@ app.get("/icon.png", (req, res) => {
   res.sendFile(iconPath);
 });
 
+// Synchronized server time endpoint for candle and session alignment
+app.get("/api/server/time", (req, res) => {
+  res.json({
+    utcTime: new Date().toISOString(),
+    epochMs: Date.now(),
+    timezone: "UTC"
+  });
+});
+
+// Real-time market pairs overview with live Bid, Ask, and spread pips
+app.get("/api/pair-overview", async (req, res) => {
+  try {
+    const pairs = ["EUR/USD", "GBP/JPY", "XAU/USD", "XAG/USD"];
+    const quotes = await Promise.all(
+      pairs.map(async (pair) => {
+        const live = await getLivePrice(pair);
+        return {
+          pair,
+          bid: live?.bid ?? 0,
+          ask: live?.ask ?? 0,
+          spread: live?.spread_pips ?? 0,
+          status: live ? "active" : "unavailable"
+        };
+      })
+    );
+    res.json({ pairs: quotes, timestamp: new Date().toISOString() });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to fetch pair overview", details: err.message });
+  }
+});
+
 // Vite Middleware Integration
 async function startServer() {
   await connectToDatabase();
@@ -8040,6 +8073,9 @@ async function startServer() {
     });
 
     app.get("*", (req, res) => {
+      if (req.path.startsWith("/api/")) {
+        return res.status(404).json({ error: `API endpoint ${req.path} not found` });
+      }
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.setHeader("Pragma", "no-cache");
       res.setHeader("Expires", "0");
