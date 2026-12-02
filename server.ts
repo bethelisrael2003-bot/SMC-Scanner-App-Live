@@ -919,30 +919,68 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       return { success: false, reason: "Active position already open on broker" };
     }
 
-    // ── GUARD 1B: Pair Daily Trade Frequency Cap (Max 1 Trade/Day) ─────
+    // ── GUARD 1B: Session-Aware Pair Trade Frequency Cap (Max 1/Session, Max 2/Day) ──
+    const currentUtcHour = nowExec.getUTCHours() + nowExec.getUTCMinutes() / 60;
+    const currentSessionTag = currentUtcHour < 12.0 ? "LONDON" : "NEW_YORK";
+    const currentSessionName = currentUtcHour < 12.0 ? "London (07:00-12:00 UTC)" : "New York (12:00-20:00 UTC)";
+
     const todayTradesOnPair = loadTrades().filter((t: any) => {
       const tradeDate = (t.closeTimestamp || t.timestamp || "").slice(0, 10);
       return t.pair === trade.pair && tradeDate === todayStr;
     });
 
+    const sessionTradesOnPair = todayTradesOnPair.filter((t: any) => {
+      const tTime = new Date(t.timestamp).getTime();
+      if (isNaN(tTime)) return true;
+      const tHour = new Date(tTime).getUTCHours() + new Date(tTime).getUTCMinutes() / 60;
+      const tSession = tHour < 12.0 ? "LONDON" : "NEW_YORK";
+      return tSession === currentSessionTag;
+    });
+
     let brokerDealsToday = 0;
+    let brokerDealsInSession = 0;
     try {
       const startOfDayIso = new Date(`${todayStr}T00:00:00.000Z`).toISOString();
       const brokerDeals = await exnessAdapter.getDealsHistory({ limit: 100, from: startOfDayIso });
       const cleanInst = APEX_TO_EXNESS_MAP[trade.pair] || trade.pair.replace("/", "");
-      brokerDealsToday = brokerDeals.filter((d: any) => d.instrument === cleanInst || d.instrument === `${cleanInst}c`).length;
+      const pairDeals = brokerDeals.filter((d: any) => d.instrument === cleanInst || d.instrument === `${cleanInst}c`);
+      
+      const uniquePositionsToday = new Set(pairDeals.map((d: any) => d.positionId || d.dealId));
+      brokerDealsToday = uniquePositionsToday.size;
+
+      const sessionStartMs = currentSessionTag === "LONDON" 
+        ? new Date(`${todayStr}T07:00:00.000Z`).getTime()
+        : new Date(`${todayStr}T12:00:00.000Z`).getTime();
+      
+      const sessionDeals = pairDeals.filter((d: any) => new Date(d.eventTime).getTime() >= sessionStartMs);
+      const uniquePositionsSession = new Set(sessionDeals.map((d: any) => d.positionId || d.dealId));
+      brokerDealsInSession = uniquePositionsSession.size;
     } catch (dealsErr: any) {
-      // FAIL-CLOSED in real mode: unknown deal history means the daily cap cannot be verified.
+      // FAIL-CLOSED in real mode: unknown deal history means the frequency cap cannot be verified.
       if (!activeTradingConfig.isDemo && !exnessAdapter.getIsSimulationMode()) {
         console.log(`[EXNESS EXECUTION] Blocked (fail-closed): cannot read broker deals: ${dealsErr?.message}`);
         return { success: false, reason: "Fail-closed: broker deal history unavailable" };
       }
     }
 
+    // Rule A: Maximum 1 trade per pair per session window
+    const totalPairTradesInSession = Math.max(sessionTradesOnPair.length, brokerDealsInSession);
+    if (totalPairTradesInSession >= 1) {
+      console.log(`${execTag} Blocked: Session frequency cap reached on ${trade.pair} (${totalPairTradesInSession}/1 trade in ${currentSessionName}).`);
+      return { 
+        success: false, 
+        reason: `Session frequency cap: Max 1 trade per pair per session (already executed in ${currentSessionName})` 
+      };
+    }
+
+    // Rule B: Maximum 2 trades per pair per calendar day (1 in London + 1 in New York)
     const totalPairTradesToday = Math.max(todayTradesOnPair.length, brokerDealsToday);
-    if (totalPairTradesToday >= 1) {
-      console.log(`${execTag} Blocked: Daily frequency cap reached on ${trade.pair} (${totalPairTradesToday}/1 trade today).`);
-      return { success: false, reason: `Daily frequency cap: Max 1 trade per pair per day (already executed ${totalPairTradesToday} trade today)` };
+    if (totalPairTradesToday >= 2) {
+      console.log(`${execTag} Blocked: Daily frequency cap reached on ${trade.pair} (${totalPairTradesToday}/2 trades today across sessions).`);
+      return { 
+        success: false, 
+        reason: `Daily frequency cap: Max 2 trades per pair per day (already executed ${totalPairTradesToday}/2 across London & New York)` 
+      };
     }
 
     // ── GUARD 2: Post-Loss 2-Hour Lockout & Cooldown Guard ─────────────

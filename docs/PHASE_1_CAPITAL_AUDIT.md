@@ -121,7 +121,7 @@ This audit documents every touchpoint, data structure, limitation, and dependenc
   - Guard 0C: Sunday reopen spread armor
   - Guard 0D: Daily portfolio drawdown circuit breaker (max 2 losses/day)
   - Guard 1: Concurrency check on same instrument (max 1 position per pair)
-  - Guard 1B: Daily pair trade cap (max 1 trade per pair per day)
+  - Guard 1B: Session-aware pair trade cap (max 1 trade per pair per session, max 2/day)
   - Guard 2: Post-loss 2-hour cooldown / post-win 30-minute cooldown
   - Guard 3: Maximum 2 concurrent positions portfolio-wide
   - Guard 4: Setup hash daily deduplication

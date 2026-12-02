@@ -77,9 +77,11 @@ $$\text{Permitted Lots} = \left\lfloor \frac{\text{Target Risk (e.g. \$25.00)}}{
 * **Trade Rejection Safeguard:** If a wide structural stop results in a 0.01 lot position whose all-in risk exceeds the target budget, the trade is rejected immediately with an explicit audit log.
 
 ### 3.3 Exposure & Concurrency Guardrails
-* **Global Max Open Positions:** Maximum **3** concurrent open trades.
+* **Session-Aware Frequency Cap (Guard 1B):** Maximum **1 trade per pair per major session window** (London: 07:00–12:00 UTC / 08:00–13:00 WAT; New York: 12:00–20:00 UTC / 13:00–21:00 WAT). Enforces an overall daily ceiling of **2 trades per pair per day** (at most 1 in London, 1 in New York).
+* **Global Max Open Positions:** Maximum **3** concurrent open trades across the portfolio.
 * **Precious Metals Exposure Cap:** Maximum **1** concurrent precious metal trade (`XAU/USD` or `XAG/USD`) to prevent overconcentration in dollar-denominated metals.
 * **Correlation Guard:** Rejects simultaneous positions in highly correlated pairs if direction duplicates risk.
+* **Daily Drawdown Circuit Breaker (Guard 0D):** Maximum **2 losses per day across the entire portfolio**. Halts all new entries immediately if 2 losses are incurred.
 
 ---
 
