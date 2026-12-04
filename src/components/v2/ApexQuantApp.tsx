@@ -234,26 +234,43 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
     return () => clearInterval(iv);
   }, []);
 
-  // API Data Fetching
-  const fetchAllData = useCallback(async () => {
-    setLoading(true);
+  // Tiered API Data Fetching Architecture (Real-Time Broker Sync & Zero Rate-Limit Overhead)
+  const fetchBrokerStatus = useCallback(async () => {
     try {
-      const [capRes, confRes, briefRes, perfRes, analyticsRes, calRes, armorRes] = await Promise.allSettled([
-        adminFetch(`${API_BASE_URL}/api/capital/status`, {}, false),
+      const capRes = await adminFetch(`${API_BASE_URL}/api/capital/status`, {}, false);
+      if (capRes.ok) {
+        setCapitalStatus(await capRes.json());
+      }
+    } catch (err) {
+      // Background poll - fail silently on transient network drops
+    }
+  }, []);
+
+  const fetchMarketData = useCallback(async () => {
+    try {
+      const [confRes, armorRes] = await Promise.allSettled([
         fetch(`${API_BASE_URL}/api/confluence/scan`),
+        fetch(`${API_BASE_URL}/api/spread-armor`),
+      ]);
+      if (confRes.status === "fulfilled" && confRes.value.ok) {
+        setConfluenceData(await confRes.value.json());
+      }
+      if (armorRes.status === "fulfilled" && armorRes.value.ok) {
+        setSpreadArmorData(await armorRes.value.json());
+      }
+    } catch (err) {
+      console.error("[APEX UI] Error fetching market data:", err);
+    }
+  }, []);
+
+  const fetchStaticIntel = useCallback(async () => {
+    try {
+      const [briefRes, perfRes, analyticsRes, calRes] = await Promise.allSettled([
         fetch(`${API_BASE_URL}/api/daily-briefing`),
         fetch(`${API_BASE_URL}/api/performance/stats`),
         fetch(`${API_BASE_URL}/api/performance/analytics`),
         fetch(`${API_BASE_URL}/api/economic-calendar`),
-        fetch(`${API_BASE_URL}/api/spread-armor`),
       ]);
-
-      if (capRes.status === "fulfilled" && capRes.value.ok) {
-        setCapitalStatus(await capRes.value.json());
-      }
-      if (confRes.status === "fulfilled" && confRes.value.ok) {
-        setConfluenceData(await confRes.value.json());
-      }
       if (briefRes.status === "fulfilled" && briefRes.value.ok) {
         setBriefingData(await briefRes.value.json());
       }
@@ -270,21 +287,43 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
       if (calRes.status === "fulfilled" && calRes.value.ok) {
         setEconomicEvents(await calRes.value.json());
       }
-      if (armorRes.status === "fulfilled" && armorRes.value.ok) {
-        setSpreadArmorData(await armorRes.value.json());
-      }
     } catch (err) {
-      console.error("[APEX UI] Error fetching live data:", err);
-    } finally {
-      setLoading(false);
+      console.error("[APEX UI] Error fetching static intel:", err);
     }
   }, []);
 
+  // Master fetch (used on initial load and manual refresh button)
+  const fetchAllData = useCallback(async (showLoading = false) => {
+    if (showLoading) setLoading(true);
+    try {
+      await Promise.allSettled([
+        fetchBrokerStatus(),
+        fetchMarketData(),
+        fetchStaticIntel(),
+      ]);
+    } finally {
+      if (showLoading) setLoading(false);
+    }
+  }, [fetchBrokerStatus, fetchMarketData, fetchStaticIntel]);
+
   useEffect(() => {
-    fetchAllData();
-    const iv = setInterval(fetchAllData, 10000); // 10s auto-refresh for live positions
-    return () => clearInterval(iv);
-  }, [fetchAllData]);
+    fetchAllData(true);
+
+    // Tier 1: Real-time broker positions & live PnL (every 4 seconds for instant Exness updates)
+    const brokerIv = setInterval(fetchBrokerStatus, 4000);
+
+    // Tier 2: SMC Confluence Market Scanner & Armor (every 20 seconds)
+    const marketIv = setInterval(fetchMarketData, 20000);
+
+    // Tier 3: Static Macro Briefing, News Calendar & Analytics (every 3 minutes)
+    const staticIv = setInterval(fetchStaticIntel, 180000);
+
+    return () => {
+      clearInterval(brokerIv);
+      clearInterval(marketIv);
+      clearInterval(staticIv);
+    };
+  }, [fetchAllData, fetchBrokerStatus, fetchMarketData, fetchStaticIntel]);
 
   // Position Management Actions (Direct Broker Orders)
   const closeCapitalTrade = async (dealId: string) => {
@@ -299,7 +338,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
       if (!res.ok || (data && data.success === false)) {
         throw new Error(data.message || data.error || `Broker rejected close order for deal ${dealId}`);
       }
-      await fetchAllData();
+      await fetchBrokerStatus();
     } catch (err) {
       console.error("Close position error:", err);
       throw err;
@@ -320,7 +359,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
       if (!res.ok || (data && data.success === false)) {
         throw new Error(data.message || data.error || `Broker rejected stop update order for deal ${dealId}`);
       }
-      await fetchAllData();
+      await fetchBrokerStatus();
     } catch (err) {
       console.error("Move to BE error:", err);
       throw err;
@@ -336,7 +375,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
       if (!res.ok || (data && data.success === false)) {
         throw new Error(data.error || data.message || "Failed to update automated execution state on server");
       }
-      await fetchAllData();
+      await fetchBrokerStatus();
     } catch (err) {
       console.error("Toggle auto trading error:", err);
       throw err;
@@ -526,7 +565,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
 
           {/* Quick Refresh (ALWAYS VISIBLE & ANCHORED) */}
           <button
-            onClick={fetchAllData}
+            onClick={() => fetchAllData(true)}
             disabled={loading}
             className="p-1.5 sm:p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white transition-all cursor-pointer shrink-0 active:scale-95"
             title="Scan market"

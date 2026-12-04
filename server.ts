@@ -1273,8 +1273,8 @@ interface LivePriceCacheEntry {
   fetchedAt: number;
 }
 
-const CANDLE_CACHE_TTL_MS = 50 * 1000;     // 50 seconds (scan cycle is 60s)
-const LIVE_PRICE_CACHE_TTL_MS = 10 * 1000;  // 10 seconds
+const CANDLE_CACHE_TTL_MS = 25 * 1000;     // 25 seconds fast cache
+const LIVE_PRICE_CACHE_TTL_MS = 3 * 1000;   // 3 seconds ultra-responsive broker quote cache
 
 const candleCache = new Map<string, CandleCacheEntry>();
 const livePriceCache = new Map<string, LivePriceCacheEntry>();
@@ -7937,10 +7937,10 @@ let latestScanResponse: any = null;
 app.get("/api/scan", async (req, res) => {
   const force = req.query.force === "true";
 
-  // Fast in-memory response: if not forced and last scan is fresh (<60s in trade session, <180s off-hours/weekend)
+  // Fast in-memory response: if not forced and last scan is fresh (<20s in trade session, <60s off-hours/weekend)
   if (!force && latestScanResponse) {
     const ageMs = Date.now() - new Date(latestScanResponse.timestamp).getTime();
-    const maxAge = checkSessionStatus().canTrade ? 60000 : 180000;
+    const maxAge = checkSessionStatus().canTrade ? 20000 : 60000;
     if (ageMs < maxAge) {
       return res.json(latestScanResponse);
     }
@@ -9689,19 +9689,37 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
   };
 }
 
+let latestConfluenceResponse: { timestamp: number; balance: number; data: any } | null = null;
+const CONFLUENCE_CACHE_TTL_MS = 15 * 1000; // 15 seconds fast in-memory cache
+
 app.get("/api/confluence/scan", async (req, res) => {
   try {
     const balance = Number(req.query.balance) || 677;
+    const force = req.query.force === "true";
+    const now = Date.now();
+
+    if (!force && latestConfluenceResponse && (now - latestConfluenceResponse.timestamp < CONFLUENCE_CACHE_TTL_MS) && latestConfluenceResponse.balance === balance) {
+      return res.json(latestConfluenceResponse.data);
+    }
+
     const pairs = ["EUR/USD", "GBP/JPY", "XAG/USD", "XAU/USD"];
     // Read-only frontend view: triggerExecution = false (viewing app never triggers broker trades)
     const rawResults = await Promise.all(pairs.map(p => analyzePairConfluence(p, balance, false)));
     const results = rawResults.filter((r): r is NonNullable<typeof r> => Boolean(r && r.pair));
-    res.json({
+    const responsePayload = {
       version: CONFLUENCE_VERSION,
       scannedAt: new Date().toISOString(),
       balance,
       pairs: results
-    });
+    };
+
+    latestConfluenceResponse = {
+      timestamp: now,
+      balance,
+      data: responsePayload
+    };
+
+    res.json(responsePayload);
   } catch (err) {
     res.status(500).json({ error: (err as any).message || "Confluence scan failed" });
   }
@@ -9723,11 +9741,12 @@ app.get("/api/confluence/:pair", async (req, res) => {
 // ── Unified Primary Broker Execution & Management Endpoints (Exness Primary) ──
 app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
   try {
+    const isExnessPrimary = activeTradingConfig.broker === "exness" || activeTradingConfig.disableCapitalSync;
     const [exnSnapshot, exnAccount, capOpenPositions, capBalance] = await Promise.all([
       exnessAdapter.getSnapshot().catch(() => null),
       exnessAdapter.getAccount().catch(() => null),
-      getCapitalOpenPositions().catch(() => []),
-      getCapitalAccountBalance().catch(() => null)
+      !isExnessPrimary ? getCapitalOpenPositions().catch(() => []) : Promise.resolve([]),
+      !isExnessPrimary ? getCapitalAccountBalance().catch(() => null) : Promise.resolve(null)
     ]);
 
     const accountTotalPnl = exnAccount ? Number((exnAccount.equity - exnAccount.balance).toFixed(2)) : 0;
