@@ -197,3 +197,12 @@ body {
 @keyframes drawLine {
   to { stroke-dashoffset: 0; }
 }
+
+/* Ensure no TradingView attribution watermarks or logo elements bleed through */
+#tv-attr-logo, a[id="tv-attr-logo"], a[href*="tradingview.com"] {
+  display: none !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
+

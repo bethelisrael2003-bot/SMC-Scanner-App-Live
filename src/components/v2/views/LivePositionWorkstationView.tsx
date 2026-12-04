@@ -614,18 +614,7 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
       </Card>
 
       {/* ── Section 1B: Exact Live Deal Chart (Exness Direct Tick Canvas) ── */}
-      <Card variant="default" padding="sm" className="space-y-2">
-        <div className="flex items-center justify-between px-2 pt-1 gap-2 border-b border-[#1E2633] pb-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
-              {pair} Live Execution Canvas
-            </h3>
-          </div>
-          <Badge variant="success" size="xs">
-            Exness Direct Feed · Deal #{activePosition.dealId.slice(0, 8)}
-          </Badge>
-        </div>
+      <div className="w-full">
         <LiveCandleChart
           pair={pair}
           timeframe={chartTf}
@@ -634,8 +623,9 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
           slPrice={activePosition.stopLevel}
           tpPrice={activePosition.profitLevel}
           tp2Price={pairConfluence?.tp2}
+          dealId={activePosition.dealId}
         />
-      </Card>
+      </div>
 
       {/* ── Section 2: Profit Defense & Stop Status Trajectory ─────────────── */}
       <Card variant="default" padding="md" className="space-y-4">

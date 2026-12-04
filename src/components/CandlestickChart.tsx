@@ -21,6 +21,7 @@ export const CandlestickChart: React.FC<ChartProps> = ({ data, pair, livePrice }
         layout: {
           background: { type: ColorType.Solid, color: 'transparent' },
           textColor: '#d1d4dc',
+          attributionLogo: false,
         },
         grid: {
           vertLines: { color: 'rgba(42, 46, 57, 0.5)' },

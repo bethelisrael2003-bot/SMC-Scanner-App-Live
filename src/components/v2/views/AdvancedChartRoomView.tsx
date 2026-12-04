@@ -266,6 +266,7 @@ export const AdvancedChartRoomView: React.FC<AdvancedChartRoomProps> = ({
         textColor: "#94A3B8",
         fontSize: 11,
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+        attributionLogo: false,
       },
       grid: {
         vertLines: { color: "rgba(30, 41, 59, 0.4)", style: LineStyle.Dotted },
