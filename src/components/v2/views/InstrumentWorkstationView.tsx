@@ -30,7 +30,7 @@ import {
   formatPairPrice,
   formatUSD,
 } from "../ui";
-import { LiveCandleChart } from "../LiveCandleChart";
+import { LiveCandleChart, type CandleTimeframe } from "../LiveCandleChart";
 
 export interface InstrumentWorkstationProps {
   pair: string;
@@ -65,7 +65,7 @@ export const InstrumentWorkstationView: React.FC<InstrumentWorkstationProps> = (
   onOpenPositionWorkstation,
   onOpenAdvancedChart,
 }) => {
-  const [chartTimeframe, setChartTimeframe] = useState<"M15" | "H1" | "H4">("M15");
+  const [chartTimeframe, setChartTimeframe] = useState<CandleTimeframe>("M15");
 
   // Pair-specific spread armor status from /api/spread-armor
   const armorItem = useMemo(() => {
