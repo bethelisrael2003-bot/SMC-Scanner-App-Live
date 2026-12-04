@@ -77,6 +77,8 @@ export const ActivePositionsHud: React.FC<ActivePositionsHudProps> = ({
     }
   };
 
+  const totalFloatingPnl = openPositions.reduce((acc, p) => acc + (Number(p.upl) || 0), 0);
+
   return (
     <>
       <div className="space-y-3 font-mono">
@@ -87,7 +89,12 @@ export const ActivePositionsHud: React.FC<ActivePositionsHudProps> = ({
               Live Broker Positions ({openPositions.length}/3 Concurrency)
             </span>
           </div>
-          <Badge variant="success" size="xs">{openPositions[0]?.broker || "Exness Real Cent"}</Badge>
+          <div className="flex items-center gap-2">
+            <span className={`text-xs font-bold font-mono ${totalFloatingPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+              {totalFloatingPnl >= 0 ? `+${totalFloatingPnl.toFixed(2)}` : totalFloatingPnl.toFixed(2)} USC
+            </span>
+            <Badge variant="success" size="xs">{openPositions[0]?.broker || "Exness Real Cent"}</Badge>
+          </div>
         </div>
 
         {openPositions.map((pos) => {

@@ -508,7 +508,8 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
 
   const brokerBaselineDeposit = capitalStatus?.startingDeposit ?? 1200.00;
   const liveBalance = capitalStatus?.balance ?? 1200.00;
-  const balanceDelta = liveBalance - brokerBaselineDeposit;
+  const liveEquity = capitalStatus?.equity ?? liveBalance;
+  const liveFloatingPnl = capitalStatus?.profitLoss ?? Number((liveEquity - liveBalance).toFixed(2));
 
   return (
     <div className="min-h-screen bg-[#080B10] text-zinc-100 flex flex-col font-sans select-none pb-36">
@@ -555,11 +556,11 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
               EQUITY
             </span>
             <span className="font-bold text-white tabular-nums">
-              {liveBalance.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} <span className="text-[9px] sm:text-[10px] text-zinc-400 font-normal">USC</span>
+              {liveEquity.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} <span className="text-[9px] sm:text-[10px] text-zinc-400 font-normal">USC</span>
             </span>
-            <span className={`text-[9px] sm:text-[10px] font-semibold tabular-nums ${balanceDelta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-              ({balanceDelta >= 0 ? `+${balanceDelta.toFixed(1)}` : `-${Math.abs(balanceDelta).toFixed(1)}`}
-              <span className="hidden sm:inline"> USC · ${(liveBalance / 100).toFixed(2)}</span>)
+            <span className={`text-[9px] sm:text-[10px] font-semibold tabular-nums ${liveFloatingPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+              ({liveFloatingPnl >= 0 ? `+${liveFloatingPnl.toFixed(1)}` : `${liveFloatingPnl.toFixed(1)}`}
+              <span className="hidden sm:inline"> USC · ${(liveFloatingPnl / 100).toFixed(2)}</span>)
             </span>
           </div>
 
