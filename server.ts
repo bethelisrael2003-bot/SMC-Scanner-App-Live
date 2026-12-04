@@ -4799,13 +4799,9 @@ function loadTrades(): VirtualTrade[] {
     if (String(t.id || "").startsWith("vtrade_seed") || !INSTITUTIONAL_CORE_PAIRS.includes(t.pair)) {
       continue;
     }
-    const dealKey = t.dealReference ? `${t.pair}:${t.dealReference}` : null;
-    const timeKey = `${t.pair}:${(t.timestamp || "").slice(0, 16)}`;
-    if (dealKey && seenKeys.has(dealKey)) continue;
-    if (seenKeys.has(timeKey)) continue;
-
-    if (dealKey) seenKeys.add(dealKey);
-    seenKeys.add(timeKey);
+    const dealKey = t.dealReference ? `${t.pair}:${t.dealReference}` : String(t.id);
+    if (seenKeys.has(dealKey)) continue;
+    seenKeys.add(dealKey);
 
     // Reconcile Exness Dec 02 Live Deals with verified fills and exact cash PnL
     if (t.id === "vtrade_exn_386418886876069888" || (t.pair === "EUR/USD" && (t.timestamp || "").startsWith("2026-12-02"))) {
@@ -4834,6 +4830,7 @@ function loadTrades(): VirtualTrade[] {
       t.dollarPnl = fallback;
       t.realBrokerCashPnl = fallback;
     }
+
 
     deduped.push(t);
   }
@@ -5418,6 +5415,55 @@ async function runBackgroundCycle() {
     }
 
     const trades = loadTrades();
+
+    // 0C. Ingest any active open positions from Exness that are not yet tracked in VirtualTrades (e.g. Twin Order Ticket 2)
+    try {
+      const exnSnap = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] }));
+      const exnOpenPositions = exnSnap.positions || [];
+      for (const pos of exnOpenPositions) {
+        const pair = EXNESS_TO_APEX_MAP[pos.instrument] || EXNESS_TO_APEX_MAP[pos.instrument.replace("c", "")] || pos.instrument.replace("c", "");
+        if (!INSTITUTIONAL_CORE_PAIRS.includes(pair)) continue;
+        const alreadyTracked = trades.some((t: any) => 
+          t.status === "Open" && 
+          (t.dealReference === pos.positionId || String(t.id).includes(pos.positionId))
+        );
+        if (!alreadyTracked) {
+          const isTp2 = pos.takeProfitPrice && Math.abs(pos.takeProfitPrice - pos.openPrice) > 1.8 * Math.abs(pos.openPrice - (pos.stopLossPrice || pos.openPrice));
+          const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
+          const newTrackedTrade: VirtualTrade = {
+            id: `vtrade_exn_${pos.positionId}`,
+            pair,
+            direction: (pos.direction || "BUY").toUpperCase() as "BUY" | "SELL",
+            grade: "A",
+            setupType: `Trend Sweep (🌊) (${isTp2 ? "50% TP2 Runner" : "50% TP1 Scale"})`,
+            timestamp: pos.createTime || new Date().toISOString(),
+            entryPrice: pos.openPrice,
+            sl: pos.stopLossPrice || pos.openPrice,
+            tp1: isTp2 ? (pos.stopLossPrice ? Number((pos.openPrice + (pos.direction?.toLowerCase() === "buy" ? 1 : -1) * Math.abs(pos.openPrice - pos.stopLossPrice) * 1.5).toFixed(decDigits)) : pos.takeProfitPrice) : (pos.takeProfitPrice || pos.openPrice),
+            tp2: pos.takeProfitPrice || pos.openPrice,
+            tp3: pos.takeProfitPrice || pos.openPrice,
+            initialSl: pos.stopLossPrice || pos.openPrice,
+            status: "Open",
+            updatedAt: new Date().toISOString(),
+            breakevenTriggered: false,
+            rrGained: 0,
+            dealReference: pos.positionId,
+            broker: "exness",
+            size: pos.volume,
+            unitLabel: "lots",
+            dollarPnl: 0,
+            realBrokerCashPnl: 0,
+            isLiveOnBroker: true,
+          };
+          trades.unshift(newTrackedTrade);
+          saveTrades(trades);
+          console.log(`[BROKER AUTO-INGEST] 📥 Successfully ingested active Exness position #${pos.positionId} (${pair} ${newTrackedTrade.direction} ${newTrackedTrade.size} lots, TP=${pos.takeProfitPrice}) into local TradeHistory!`);
+        }
+      }
+    } catch (ingestErr: any) {
+      console.error("[BROKER AUTO-INGEST] Error syncing active broker positions:", ingestErr.message);
+    }
+
     const openTrades = trades.filter((t) => t.status === "Open");
 
     // 1. Resolve and update open positions first
