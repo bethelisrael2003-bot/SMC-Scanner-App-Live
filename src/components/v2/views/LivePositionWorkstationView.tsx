@@ -288,6 +288,24 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
     );
   }, [trades, activePosition]);
 
+  // Targets: TP1 (1.5R 50% partial close) and TP2 (2.5R runner / broker limit)
+  const tp1Target = useMemo(() => {
+    if (linkedTrade?.tp1) return linkedTrade.tp1;
+    if (activePosition?.entryPrice) {
+      const risk = linkedTrade?.initialSl
+        ? Math.abs(activePosition.entryPrice - linkedTrade.initialSl)
+        : (pair.includes("JPY") ? 0.28 : pair.includes("XAG") ? 0.35 : 0.0030);
+      return activePosition.direction === "BUY"
+        ? Number((activePosition.entryPrice + risk * 1.5).toFixed(pair.includes("JPY") ? 3 : 5))
+        : Number((activePosition.entryPrice - risk * 1.5).toFixed(pair.includes("JPY") ? 3 : 5));
+    }
+    return null;
+  }, [linkedTrade, activePosition, pair]);
+
+  const tp2Target = useMemo(() => {
+    return activePosition?.profitLevel || linkedTrade?.tp2 || pairConfluence?.tp2 || null;
+  }, [activePosition, linkedTrade, pairConfluence]);
+
   // Live price quote for this instrument
   const pairConfluence = useMemo(() => {
     return (confluenceData?.pairs || []).find((p: any) => p && p.pair === pair) || null;
@@ -594,10 +612,15 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
           </div>
 
           <div className="p-2.5 rounded-xl bg-[#111721] border border-[#1A222F]">
-            <span className="text-[10px] text-zinc-500 uppercase block">Take Profit Target</span>
+            <span className="text-[10px] text-zinc-500 uppercase block">TP1 Target (50% BE)</span>
             <span className="font-bold text-emerald-400 text-sm mt-0.5 block tabular-nums">
-              {activePosition.profitLevel != null ? formatPairPrice(pair, activePosition.profitLevel) : "Not set"}
+              {tp1Target != null ? formatPairPrice(pair, tp1Target) : (activePosition.profitLevel != null ? formatPairPrice(pair, activePosition.profitLevel) : "Not set")}
             </span>
+            {tp2Target != null && (
+              <span className="text-[9px] text-zinc-400 font-mono block mt-0.5 truncate">
+                TP2 Runner: {formatPairPrice(pair, tp2Target)}
+              </span>
+            )}
           </div>
 
           <div className="p-2.5 rounded-xl bg-[#111721] border border-[#1A222F]">
@@ -622,8 +645,8 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
           onTimeframeChange={setChartTf}
           entryPrice={activePosition.entryPrice}
           slPrice={activePosition.stopLevel}
-          tpPrice={activePosition.profitLevel}
-          tp2Price={pairConfluence?.tp2}
+          tpPrice={tp1Target}
+          tp2Price={tp2Target}
           dealId={activePosition.dealId}
         />
       </div>
