@@ -1081,23 +1081,26 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     }
     const stopLevel = Number(safeSl.toFixed(decDigits));
 
-    // Spread-compensated broker TP level:
+    // Spread-compensated broker TP levels:
     // For SELL orders, broker limit order closes on the ASK price.
     // By offsetting the broker limit by the live spread, the trade fills naturally when the candlestick touches TP!
-    let profitLevel = Number(trade.tp1.toFixed(decDigits));
-    if (trade.direction === "SELL") {
-      const spreadPips = liveSpreadCheck?.spread_pips || (trade.pair.includes("XAG") ? 5.0 : 2.0);
-      const pipMultiplier = trade.pair.includes("JPY") ? 0.01 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 0.01 : 0.0001);
-      const spreadOffset = spreadPips * pipMultiplier;
-      profitLevel = Number((trade.tp1 + spreadOffset).toFixed(decDigits));
-    }
+    const spreadPips = liveSpreadCheck?.spread_pips || (trade.pair.includes("XAG") ? 5.0 : 2.0);
+    const pipMultiplier = trade.pair.includes("JPY") ? 0.01 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 0.01 : 0.0001);
+    const spreadOffset = trade.direction === "SELL" ? spreadPips * pipMultiplier : 0;
+
+    const profitLevel1 = Number((trade.tp1 + spreadOffset).toFixed(decDigits));
+
+    // Compute TP2 target (at least 1:2.0R to 1:2.5R)
+    const targetTp2Raw = (trade.tp2 && Math.abs(trade.tp2 - trade.entryPrice) >= 1.8 * rawStopDist)
+      ? trade.tp2
+      : (trade.direction === "BUY" ? trade.entryPrice + 2.5 * rawStopDist : trade.entryPrice - 2.5 * rawStopDist);
+    const profitLevel2 = Number((targetTp2Raw + spreadOffset).toFixed(decDigits));
 
     // ── Calculate Deal Size (Risk Parity for Standard or Cent Account) ──
     const targetRiskUsd = activeTradingConfig.riskPerTradeUsd || (activeTradingConfig.accountType === "cent" ? 0.30 : 25.0);
 
     // Dynamic Broker Spread & Real-Time FX Conversion Rate Injection
     const liveSpreadPips = liveSpreadCheck?.spread_pips;
-    const pipMultiplier = trade.pair.includes("JPY") ? 0.01 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 0.01 : 0.0001);
     const liveSpreadPrice = (typeof liveSpreadPips === "number" && liveSpreadPips > 0) ? liveSpreadPips * pipMultiplier : undefined;
 
     let liveUsdJpy: number | undefined = undefined;
@@ -1141,25 +1144,75 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
 
     const dealLots = riskEval.permittedLots;
     const unitLabel = isCent ? "cent lots" : "standard lots";
-    console.log(`[EXNESS EXECUTION] Submitting market order for ${trade.pair} ${trade.direction}: Lots=${dealLots} ${unitLabel} (Target Risk $${targetRiskUsd.toFixed(2)}, Theoretical Stop Risk $${riskEval.theoreticalStopRiskUsd.toFixed(2)}, Est All-In $${riskEval.estimatedAllInRiskUsd.toFixed(2)}), SL=${stopLevel}, TP=${profitLevel}...`);
 
-    let dealRef = `exn_${Date.now()}`;
-    try {
-      const ack = await exnessAdapter.openMarketPosition({
-        instrument: trade.pair,
-        side: trade.direction.toLowerCase() as "buy" | "sell",
-        volume: dealLots,
-        stopLossPrice: stopLevel,
-        takeProfitPrice: profitLevel,
-        comment: `APEX SMC ${trade.grade}`,
-        // Same setup => same key, so a retried request cannot open a second position.
-        idempotencyKey: "apex-" + crypto.createHash("sha256").update(setupHash).digest("hex").slice(0, 32),
-      });
-      dealRef = ack.operationId || dealRef;
-      console.log(`[EXNESS EXECUTION] 🔥 TRADE EXECUTED SUCCESSFULLY on Exness Trading API! OpID: ${dealRef}, ClientReqId: ${ack.clientRequestId}`);
-    } catch (exnErr: any) {
-      console.error(`[EXNESS EXECUTION] Order rejected by Exness broker:`, exnErr);
-      return { success: false, reason: `Exness broker rejected: ${exnErr.message}` };
+    // ── Twin Orders Splitting Logic ──────────────────────────────────
+    // If dealLots >= 0.02 (e.g. EUR/USD 0.35 lots, GBP/JPY 0.22 lots):
+    //   Ticket 1 (50% scale): Target TP1 (banks initial profit at structural liquidity)
+    //   Ticket 2 (50% runner): Target TP2 (runs to +2.5R for asymmetric reward)
+    // If dealLots < 0.02 (e.g. XAG/USD Silver at minimum 0.01 lot):
+    //   Single Ticket: Targets TP2 directly (+2.0R to +2.5R), with Auto-Breakeven at TP1.
+    const canSplit = dealLots >= 0.02;
+    const lot1 = canSplit ? Number((Math.floor((dealLots / 2) * 100) / 100).toFixed(2)) : dealLots;
+    const lot2 = canSplit ? Number((dealLots - lot1).toFixed(2)) : 0;
+
+    let dealRef1 = `exn_${Date.now()}_1`;
+    let dealRef2 = `exn_${Date.now()}_2`;
+
+    if (canSplit) {
+      console.log(`[EXNESS TWIN EXECUTION] Submitting Twin Orders for ${trade.pair} ${trade.direction}:`);
+      console.log(`  -> Ticket 1 (50% TP1 Scale): Lots=${lot1} ${unitLabel}, SL=${stopLevel}, TP=${profitLevel1}`);
+      console.log(`  -> Ticket 2 (50% TP2 Runner): Lots=${lot2} ${unitLabel}, SL=${stopLevel}, TP=${profitLevel2}`);
+
+      try {
+        const ack1 = await exnessAdapter.openMarketPosition({
+          instrument: trade.pair,
+          side: trade.direction.toLowerCase() as "buy" | "sell",
+          volume: lot1,
+          stopLossPrice: stopLevel,
+          takeProfitPrice: profitLevel1,
+          comment: `APEX SMC ${trade.grade} TP1`,
+          idempotencyKey: "apex-t1-" + crypto.createHash("sha256").update(setupHash).digest("hex").slice(0, 24),
+        });
+        dealRef1 = ack1.operationId || dealRef1;
+        console.log(`[EXNESS TWIN EXECUTION] 🔥 Ticket 1 EXECUTED SUCCESSFULLY! OpID: ${dealRef1}`);
+      } catch (exnErr: any) {
+        console.error(`[EXNESS TWIN EXECUTION] Ticket 1 rejected by Exness broker:`, exnErr);
+        return { success: false, reason: `Exness broker rejected Ticket 1: ${exnErr.message}` };
+      }
+
+      try {
+        const ack2 = await exnessAdapter.openMarketPosition({
+          instrument: trade.pair,
+          side: trade.direction.toLowerCase() as "buy" | "sell",
+          volume: lot2,
+          stopLossPrice: stopLevel,
+          takeProfitPrice: profitLevel2,
+          comment: `APEX SMC ${trade.grade} TP2`,
+          idempotencyKey: "apex-t2-" + crypto.createHash("sha256").update(setupHash).digest("hex").slice(0, 24),
+        });
+        dealRef2 = ack2.operationId || dealRef2;
+        console.log(`[EXNESS TWIN EXECUTION] 🔥 Ticket 2 EXECUTED SUCCESSFULLY! OpID: ${dealRef2}`);
+      } catch (exnErr: any) {
+        console.error(`[EXNESS TWIN EXECUTION] Ticket 2 rejected by Exness broker:`, exnErr);
+      }
+    } else {
+      console.log(`[EXNESS EXECUTION] Submitting Single Order (0.01 lot minimum) for ${trade.pair} ${trade.direction}: Lots=${lot1} ${unitLabel}, SL=${stopLevel}, TP2=${profitLevel2} (Auto-BE at TP1 ${profitLevel1})...`);
+      try {
+        const ack = await exnessAdapter.openMarketPosition({
+          instrument: trade.pair,
+          side: trade.direction.toLowerCase() as "buy" | "sell",
+          volume: lot1,
+          stopLossPrice: stopLevel,
+          takeProfitPrice: profitLevel2,
+          comment: `APEX SMC ${trade.grade} TP2`,
+          idempotencyKey: "apex-" + crypto.createHash("sha256").update(setupHash).digest("hex").slice(0, 32),
+        });
+        dealRef1 = ack.operationId || dealRef1;
+        console.log(`[EXNESS EXECUTION] 🔥 Single Order EXECUTED SUCCESSFULLY! OpID: ${dealRef1}`);
+      } catch (exnErr: any) {
+        console.error(`[EXNESS EXECUTION] Order rejected by Exness broker:`, exnErr);
+        return { success: false, reason: `Exness broker rejected: ${exnErr.message}` };
+      }
     }
 
     // Update safety guards
@@ -1167,65 +1220,153 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     lastExecutionTimes.set(trade.pair, Date.now());
 
     // Record in local trade history with broker attribution
-    const newVirtualTrade: VirtualTrade = {
-      id: `vtrade_exn_${dealRef}`,
-      pair: trade.pair,
-      direction: trade.direction,
-      grade: trade.grade || "A",
-      setupType: trade.source || "Automated Demo Execution",
-      timestamp: new Date().toISOString(),
-      entryPrice: trade.entryPrice,
-      sl: stopLevel,
-      tp1: profitLevel,
-      tp2: trade.tp2 || profitLevel,
-      tp3: trade.tp2 || profitLevel,
-      initialSl: stopLevel,
-      status: "Open",
-      updatedAt: new Date().toISOString(),
-      breakevenTriggered: false,
-      rrGained: 0,
-      dealReference: dealRef,
-      broker: "exness",
-      size: dealLots,
-      unitLabel: "lots"
-    };
-
     const currentTrades = loadTrades();
-    currentTrades.unshift(newVirtualTrade);
-    saveTrades(currentTrades);
 
-    try {
-      tradeEventLogger.logTradeOpen({
-        tradeId: newVirtualTrade.id,
-        dealReference: dealRef,
-        broker: "exness",
+    if (canSplit) {
+      const trade1: VirtualTrade = {
+        id: `vtrade_exn_${dealRef1}`,
         pair: trade.pair,
-        direction: trade.direction as "BUY" | "SELL",
-        setupType: trade.source || "Automated Demo Execution",
-        entryFillPrice: trade.entryPrice,
+        direction: trade.direction,
+        grade: trade.grade || "A",
+        setupType: `${trade.source || "Automated Demo Execution"} (50% TP1 Scale)`,
+        timestamp: new Date().toISOString(),
+        entryPrice: trade.entryPrice,
+        sl: stopLevel,
+        tp1: profitLevel1,
+        tp2: profitLevel1,
+        tp3: profitLevel1,
         initialSl: stopLevel,
-        initialTp: profitLevel,
-        size: dealLots,
-        dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
-        timestamp: newVirtualTrade.timestamp,
-      });
-    } catch (err) {
-      console.warn("[EVENT LOGGER] Non-blocking open log skipped:", err);
+        status: "Open",
+        updatedAt: new Date().toISOString(),
+        breakevenTriggered: false,
+        rrGained: 0,
+        dealReference: dealRef1,
+        broker: "exness",
+        size: lot1,
+        unitLabel: "lots"
+      };
+
+      const trade2: VirtualTrade = {
+        id: `vtrade_exn_${dealRef2}`,
+        pair: trade.pair,
+        direction: trade.direction,
+        grade: trade.grade || "A",
+        setupType: `${trade.source || "Automated Demo Execution"} (50% TP2 Runner)`,
+        timestamp: new Date().toISOString(),
+        entryPrice: trade.entryPrice,
+        sl: stopLevel,
+        tp1: profitLevel1,
+        tp2: profitLevel2,
+        tp3: profitLevel2,
+        initialSl: stopLevel,
+        status: "Open",
+        updatedAt: new Date().toISOString(),
+        breakevenTriggered: false,
+        rrGained: 0,
+        dealReference: dealRef2,
+        broker: "exness",
+        size: lot2,
+        unitLabel: "lots"
+      };
+
+      currentTrades.unshift(trade2);
+      currentTrades.unshift(trade1);
+      saveTrades(currentTrades);
+
+      try {
+        tradeEventLogger.logTradeOpen({
+          tradeId: trade1.id,
+          dealReference: dealRef1,
+          broker: "exness",
+          pair: trade.pair,
+          direction: trade.direction as "BUY" | "SELL",
+          setupType: trade1.setupType,
+          entryFillPrice: trade.entryPrice,
+          initialSl: stopLevel,
+          initialTp: profitLevel1,
+          size: lot1,
+          dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+          timestamp: trade1.timestamp,
+        });
+        tradeEventLogger.logTradeOpen({
+          tradeId: trade2.id,
+          dealReference: dealRef2,
+          broker: "exness",
+          pair: trade.pair,
+          direction: trade.direction as "BUY" | "SELL",
+          setupType: trade2.setupType,
+          entryFillPrice: trade.entryPrice,
+          initialSl: stopLevel,
+          initialTp: profitLevel2,
+          size: lot2,
+          dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+          timestamp: trade2.timestamp,
+        });
+      } catch (err) {
+        console.warn("[EVENT LOGGER] Non-blocking twin open log skipped:", err);
+      }
+    } else {
+      const singleTrade: VirtualTrade = {
+        id: `vtrade_exn_${dealRef1}`,
+        pair: trade.pair,
+        direction: trade.direction,
+        grade: trade.grade || "A",
+        setupType: `${trade.source || "Automated Demo Execution"} (TP2 Runner)`,
+        timestamp: new Date().toISOString(),
+        entryPrice: trade.entryPrice,
+        sl: stopLevel,
+        tp1: profitLevel1,
+        tp2: profitLevel2,
+        tp3: profitLevel2,
+        initialSl: stopLevel,
+        status: "Open",
+        updatedAt: new Date().toISOString(),
+        breakevenTriggered: false,
+        rrGained: 0,
+        dealReference: dealRef1,
+        broker: "exness",
+        size: lot1,
+        unitLabel: "lots"
+      };
+
+      currentTrades.unshift(singleTrade);
+      saveTrades(currentTrades);
+
+      try {
+        tradeEventLogger.logTradeOpen({
+          tradeId: singleTrade.id,
+          dealReference: dealRef1,
+          broker: "exness",
+          pair: trade.pair,
+          direction: trade.direction as "BUY" | "SELL",
+          setupType: singleTrade.setupType,
+          entryFillPrice: trade.entryPrice,
+          initialSl: stopLevel,
+          initialTp: profitLevel2,
+          size: lot1,
+          dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
+          timestamp: singleTrade.timestamp,
+        });
+      } catch (err) {
+        console.warn("[EVENT LOGGER] Non-blocking open log skipped:", err);
+      }
     }
 
     // Send high-priority phone notification
     sendPushNotification({
       pair: trade.pair,
       direction: trade.direction,
-      grade: `${trade.grade} (EXNESS AUTO-EXECUTED)`,
+      grade: `${trade.grade} (${canSplit ? "TWIN ORDERS" : "TP2 RUNNER"})`,
       entryPrice: trade.entryPrice,
       sl: stopLevel,
-      tp1: profitLevel,
-      rr: 2.0,
-      session: `Exness Trading API Deal #${dealRef.slice(0, 16)}`
+      tp1: canSplit ? profitLevel1 : profitLevel2,
+      rr: 2.5,
+      session: canSplit
+        ? `Twin Split: 50% TP1 (${profitLevel1}) + 50% TP2 (${profitLevel2})`
+        : `Single Order: TP2 (${profitLevel2}) with Auto-BE at TP1 (${profitLevel1})`
     }).catch(() => {});
 
-    return { success: true, dealReference: dealRef };
+    return { success: true, dealReference: dealRef1 };
   } catch (err: any) {
     console.error(`${execTag} Critical execution error on ${trade.pair}:`, err);
     return { success: false, reason: err.message };
@@ -5482,9 +5623,13 @@ async function runBackgroundCycle() {
               const comment = ((matchedDeal as any)?.comment || "").toLowerCase();
               const reason = ((matchedDeal as any)?.reason || "").toLowerCase();
 
+              const tp1Dist = trade.tp1 ? Math.abs(finalClosePrice - trade.tp1) : Infinity;
+              const tp2Dist = trade.tp2 ? Math.abs(finalClosePrice - trade.tp2) : Infinity;
+              const isTp2Exit = Boolean(trade.tp2 && trade.tp2 !== trade.tp1 && tp2Dist < tp1Dist);
+
               if (comment.includes("tp") || reason.includes("tp") || comment.includes("take_profit") || reason.includes("take_profit")) {
-                brokerClosedReason = "TP1";
-                brokerClosedBy = "BROKER_EXECUTION:TP";
+                brokerClosedReason = isTp2Exit ? "TP2" : "TP1";
+                brokerClosedBy = isTp2Exit ? "BROKER_EXECUTION:TP2" : "BROKER_EXECUTION:TP";
               } else if (comment.includes("sl") || reason.includes("sl") || comment.includes("stop_loss") || reason.includes("stop_loss")) {
                 const isNearBe = Math.abs((trade.sl || trade.entryPrice) - trade.entryPrice) < 0.0005 || trade.breakevenTriggered;
                 brokerClosedReason = isNearBe ? "BE" : "SL";
@@ -5493,10 +5638,12 @@ async function runBackgroundCycle() {
                 // Compare exit price to known SL/TP levels at close time
                 const pSize = trade.pair.includes("JPY") ? 0.01 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 0.1 : 0.0001);
                 const tolerance = 5 * pSize;
-                const tpDist = trade.tp1 ? Math.abs(finalClosePrice - trade.tp1) : Infinity;
                 const slDistAtClose = trade.sl ? Math.abs(finalClosePrice - trade.sl) : Infinity;
 
-                if (tpDist <= tolerance) {
+                if (tp2Dist <= tolerance && trade.tp2 && trade.tp2 !== trade.tp1) {
+                  brokerClosedReason = "TP2";
+                  brokerClosedBy = "BROKER_EXECUTION:TP2";
+                } else if (tp1Dist <= tolerance) {
                   brokerClosedReason = "TP1";
                   brokerClosedBy = "BROKER_EXECUTION:TP";
                 } else if (slDistAtClose <= tolerance) {
@@ -5506,6 +5653,33 @@ async function runBackgroundCycle() {
                 } else {
                   brokerClosedReason = "MANUAL_BROKER_CLOSE";
                   brokerClosedBy = "BROKER_EXECUTION:UNKNOWN";
+                }
+              }
+
+              // ── TWIN ORDERS SIBLING BREAKEVEN SYNC ──
+              // When Ticket 1 hits TP1 on Exness, immediately shift open Ticket 2 sibling to Breakeven
+              if (brokerClosedReason === "TP1") {
+                const openSiblings = openTrades.filter((t: any) =>
+                  t.id !== trade.id &&
+                  t.status === "Open" &&
+                  t.pair === trade.pair &&
+                  t.direction === trade.direction &&
+                  !t.breakevenTriggered
+                );
+                for (const sib of openSiblings) {
+                  sib.sl = sib.entryPrice;
+                  sib.breakevenTriggered = true;
+                  sib.updatedAt = new Date().toISOString();
+                  console.log(`[TWIN ORDERS SYNC] 🛡️ Sibling Ticket 1 (${trade.id}) hit TP1! Moving Ticket 2 (${sib.id}) Stop Loss to Breakeven (${sib.entryPrice})...`);
+                  const sibDealRef = sib.dealReference ? String(sib.dealReference) : null;
+                  if (sibDealRef) {
+                    exnessAdapter.updatePositionStop({
+                      positionId: sibDealRef,
+                      stopLossPrice: sib.entryPrice,
+                      takeProfitPrice: sib.tp2 || sib.tp1,
+                      instrument: sib.pair
+                    }).catch(err => console.warn(`[TWIN ORDERS SYNC] Failed to update sibling stop:`, err.message));
+                  }
                 }
               }
             }
@@ -5654,7 +5828,7 @@ async function runBackgroundCycle() {
                       positionId: targetPosId,
                       sltpOrderId: exnPos?.sltpOrderId,
                       stopLossPrice: brokerStopPrice,
-                      takeProfitPrice: trade.tp1,
+                      takeProfitPrice: trade.tp2 || trade.tp1,
                       instrument: trade.pair
                     });
                     console.log(`[EXNESS BE SYNC] Stop Loss amendment on Exness position #${targetPosId}: ${brokerSuccess ? "CONFIRMED SUCCESS" : "FAILED / REJECTED"}`);
@@ -5669,8 +5843,8 @@ async function runBackgroundCycle() {
                   tradeIdOrRef: trade.dealReference || trade.id,
                   oldSl: originalSl,
                   newSl: brokerStopPrice,
-                  oldTp: trade.tp1,
-                  newTp: trade.tp1,
+                  oldTp: trade.tp2 || trade.tp1,
+                  newTp: trade.tp2 || trade.tp1,
                   reason: "1:1 R:R Breakeven reached",
                   amendedByRule: "BOT_RULE:BREAKEVEN_1_1",
                   brokerAck: Boolean(trade.dealReference || trade.isLiveOnBroker || isTradeOnExness),
@@ -5935,15 +6109,18 @@ async function runBackgroundCycle() {
           let outcomeStatus: "Closed - WIN" | "Closed - LOSS" | null = null;
           let rrGained = 0;
 
+          const targetTp = trade.tp2 || trade.tp1;
+          const isTp2Target = Boolean(trade.tp2 && trade.tp2 !== trade.tp1);
+
           if (trade.direction === "BUY") {
             if (checkPrice <= trade.sl) {
               resolved = true;
               outcomeStatus = "Closed - LOSS";
               rrGained = trade.breakevenTriggered ? 0.0 : -1.0;
-            } else if (checkPrice >= trade.tp1) {
+            } else if (checkPrice >= targetTp) {
               resolved = true;
               outcomeStatus = "Closed - WIN";
-              rrGained = slDist > 0 ? (trade.tp1 - trade.entryPrice) / slDist : 2.0;
+              rrGained = slDist > 0 ? (targetTp - trade.entryPrice) / slDist : 2.0;
             }
           } else {
             // SELL directions check
@@ -5951,10 +6128,10 @@ async function runBackgroundCycle() {
               resolved = true;
               outcomeStatus = "Closed - LOSS";
               rrGained = trade.breakevenTriggered ? 0.0 : -1.0;
-            } else if (checkPrice <= trade.tp1) {
+            } else if (checkPrice <= targetTp) {
               resolved = true;
               outcomeStatus = "Closed - WIN";
-              rrGained = slDist > 0 ? (trade.entryPrice - trade.tp1) / slDist : 2.0;
+              rrGained = slDist > 0 ? (trade.entryPrice - targetTp) / slDist : 2.0;
             }
           }
 
@@ -5978,8 +6155,8 @@ async function runBackgroundCycle() {
             trade.closeReason = trade.breakevenTriggered && outcomeStatus === "Closed - LOSS"
               ? "BE"
               : (trade.direction === "BUY"
-                  ? (checkPrice >= trade.tp1 ? "TP1" : "SL")
-                  : (checkPrice <= trade.tp1 ? "TP1" : "SL"));
+                  ? (checkPrice >= targetTp ? (isTp2Target ? "TP2" : "TP1") : "SL")
+                  : (checkPrice <= targetTp ? (isTp2Target ? "TP2" : "TP1") : "SL"));
             trade.closeTimestamp = new Date().toISOString();
             trade.updatedAt = new Date().toISOString();
             try {
