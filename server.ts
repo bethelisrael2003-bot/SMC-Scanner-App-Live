@@ -9752,52 +9752,59 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
     const accountTotalPnl = exnAccount ? Number((exnAccount.equity - exnAccount.balance).toFixed(2)) : 0;
     const isCent = activeTradingConfig.accountType === "cent";
 
-    // Step 1: Calculate raw mark-to-market estimates for each Exness position
-    const rawPosEstimates = await Promise.all((exnSnapshot?.positions || []).map(async (p) => {
-      const pair = EXNESS_TO_APEX_MAP[p.instrument] || p.instrument;
-      let upl = p.upl;
-
-      // If Exness already provided a valid non-zero profit directly, preserve it
-      if (typeof upl === "number" && upl !== 0 && !isNaN(upl)) {
-        return { p, pair, upl };
-      }
-
-      // Calculate estimate from live market price
-      let estUpl = 0;
+    // Query live USD/JPY rate once if any JPY pairs are open, for precise JPY->USD profit conversion
+    let liveUsdJpyRate = 155.0;
+    const hasJpyPos = (exnSnapshot?.positions || []).some((p: any) => (p.instrument || "").includes("JPY"));
+    if (hasJpyPos) {
       try {
-        const live = await getLivePrice(pair);
-        if (live && live.bid > 0) {
-          const checkPrice = p.direction.toLowerCase() === "buy" ? live.bid : live.ask;
-          const diff = p.direction.toLowerCase() === "buy" ? (checkPrice - p.openPrice) : (p.openPrice - checkPrice);
-          const cleanInst = p.instrument.replace("c", "");
-          const baseSpec = EXNESS_INSTRUMENT_SPECS[cleanInst] || { contractSize: 100000 };
-          const contractSize = isCent ? (baseSpec.contractSize / 100) : baseSpec.contractSize;
-          const pnlUsd = diff * p.volume * contractSize;
-          estUpl = isCent ? (pnlUsd * 100) : pnlUsd;
-        }
+        const uj = await getLivePrice("USD/JPY");
+        if (uj && uj.mid > 50) liveUsdJpyRate = uj.mid;
       } catch {}
+    }
 
-      return { p, pair, upl: estUpl };
-    }));
+    // Pure, independent mark-to-market floating P&L calculation for each position
+    // Each position is calculated strictly on its own price action without cross-pair contamination
+    const exnPositions = await Promise.all((exnSnapshot?.positions || []).map(async (p: any) => {
+      const rawInst = p.instrument || "";
+      const cleanInst = rawInst.replace(/c$/i, "");
+      const pair = EXNESS_TO_APEX_MAP[rawInst] || EXNESS_TO_APEX_MAP[cleanInst] || (cleanInst === "XAGUSD" ? "XAG/USD" : cleanInst === "XAUUSD" ? "XAU/USD" : `${cleanInst.slice(0,3)}/${cleanInst.slice(3)}`);
+      
+      let posUpl = 0;
 
-    // Step 2: Reconcile with verified broker account-level floating P&L
-    const posCount = rawPosEstimates.length;
-    const sumEstimated = rawPosEstimates.reduce((acc, item) => acc + item.upl, 0);
+      // 1. If Exness broker explicitly provided valid per-position profit directly, use it
+      if (typeof p.upl === "number" && !isNaN(p.upl) && p.upl !== 0) {
+        posUpl = p.upl;
+      } else {
+        // 2. Otherwise calculate exact, isolated mark-to-market PnL from live ticks
+        try {
+          const live = await getLivePrice(pair);
+          if (live && (live.bid > 0 || live.ask > 0)) {
+            const isBuy = p.direction.toLowerCase() === "buy";
+            // Exit price: BUY closes at BID, SELL closes at ASK
+            const exitPrice = isBuy ? live.bid : live.ask;
+            const diff = isBuy ? (exitPrice - p.openPrice) : (p.openPrice - exitPrice);
 
-    const exnPositions = rawPosEstimates.map(({ p, pair, upl }) => {
-      let finalUpl = upl;
+            let contractSize = 100000;
+            if (cleanInst === "XAGUSD" || cleanInst === "SILVER") {
+              contractSize = isCent ? 50 : 5000;
+            } else if (cleanInst === "XAUUSD" || cleanInst === "GOLD") {
+              contractSize = isCent ? 1 : 100;
+            } else {
+              contractSize = isCent ? 1000 : 100000;
+            }
 
-      if (posCount === 1 && accountTotalPnl !== 0) {
-        // Single position carries 100% of broker floating P&L
-        finalUpl = accountTotalPnl;
-      } else if (posCount > 1 && accountTotalPnl !== 0) {
-        if (Math.abs(sumEstimated) > 0.001) {
-          // Weight position by relative price delta to reconcile exactly with broker total
-          const ratio = upl / sumEstimated;
-          finalUpl = Number((accountTotalPnl * ratio).toFixed(2));
-        } else {
-          // Equal distribution fallback if estimates are identical
-          finalUpl = Number((accountTotalPnl / posCount).toFixed(2));
+            let pnlUsd = 0;
+            if (cleanInst.endsWith("JPY") || pair.endsWith("JPY")) {
+              const pnlJpy = diff * p.volume * contractSize;
+              pnlUsd = pnlJpy / (liveUsdJpyRate > 50 ? liveUsdJpyRate : 155.0);
+            } else {
+              pnlUsd = diff * p.volume * contractSize;
+            }
+
+            posUpl = isCent ? (pnlUsd * 100) : pnlUsd;
+          }
+        } catch (err) {
+          console.warn(`[BROKER STATUS] Error calculating PnL for ${pair} (#${p.positionId}):`, err);
         }
       }
 
@@ -9810,11 +9817,11 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
         entryPrice: p.openPrice,
         stopLevel: p.stopLossPrice,
         profitLevel: p.takeProfitPrice,
-        upl: Number(finalUpl.toFixed(2)),
+        upl: Number(posUpl.toFixed(2)),
         broker: activeTradingConfig.isDemo ? "Exness Demo" : "Exness Real Cent",
         createdDateUTC: p.createTime
       };
-    });
+    }));
 
     const legacyCapPositions = activeTradingConfig.disableCapitalSync ? [] : (capOpenPositions || []).map((p: any) => ({
       dealId: p.position.dealId,
