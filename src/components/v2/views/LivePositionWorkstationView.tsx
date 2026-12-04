@@ -288,6 +288,11 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
     );
   }, [trades, activePosition]);
 
+  // Live price quote for this instrument
+  const pairConfluence = useMemo(() => {
+    return (confluenceData?.pairs || []).find((p: any) => p && p.pair === pair) || null;
+  }, [confluenceData, pair]);
+
   // Targets: TP1 (1.5R 50% partial close) and TP2 (2.5R runner / broker limit)
   const tp1Target = useMemo(() => {
     if (linkedTrade?.tp1) return linkedTrade.tp1;
@@ -305,11 +310,6 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
   const tp2Target = useMemo(() => {
     return activePosition?.profitLevel || linkedTrade?.tp2 || pairConfluence?.tp2 || null;
   }, [activePosition, linkedTrade, pairConfluence]);
-
-  // Live price quote for this instrument
-  const pairConfluence = useMemo(() => {
-    return (confluenceData?.pairs || []).find((p: any) => p && p.pair === pair) || null;
-  }, [confluenceData, pair]);
 
   const livePrice = pairConfluence?.livePrice || null;
   const liveBid = typeof livePrice?.bid === "number" ? livePrice.bid : null;
