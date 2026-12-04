@@ -9762,9 +9762,29 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       } catch {}
     }
 
+    // 1. Collect all unique pairs across open positions
+    const uniquePairs: string[] = Array.from(new Set<string>((exnSnapshot?.positions || []).map((p: any) => {
+      const rawInst = p.instrument || "";
+      const cleanInst = rawInst.replace(/c$/i, "");
+      return EXNESS_TO_APEX_MAP[rawInst] || EXNESS_TO_APEX_MAP[cleanInst] || (cleanInst === "XAGUSD" ? "XAG/USD" : cleanInst === "XAUUSD" ? "XAU/USD" : `${cleanInst.slice(0,3)}/${cleanInst.slice(3)}`);
+    })));
+
+    // 2. Fetch live prices once per unique pair to guarantee zero race conditions across sibling positions
+    const pairPriceMap = new Map<string, any>();
+    await Promise.all(uniquePairs.map(async (pair) => {
+      try {
+        const live = await getLivePrice(pair);
+        if (live && (live.bid > 0 || live.ask > 0)) {
+          pairPriceMap.set(pair, live);
+        }
+      } catch (err) {
+        console.warn(`[BROKER STATUS] Failed to fetch live price for ${pair}:`, err);
+      }
+    }));
+
     // Pure, independent mark-to-market floating P&L calculation for each position
     // Each position is calculated strictly on its own price action without cross-pair contamination
-    const exnPositions = await Promise.all((exnSnapshot?.positions || []).map(async (p: any) => {
+    const exnPositions = (exnSnapshot?.positions || []).map((p: any) => {
       const rawInst = p.instrument || "";
       const cleanInst = rawInst.replace(/c$/i, "");
       const pair = EXNESS_TO_APEX_MAP[rawInst] || EXNESS_TO_APEX_MAP[cleanInst] || (cleanInst === "XAGUSD" ? "XAG/USD" : cleanInst === "XAUUSD" ? "XAU/USD" : `${cleanInst.slice(0,3)}/${cleanInst.slice(3)}`);
@@ -9776,35 +9796,31 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
         posUpl = p.upl;
       } else {
         // 2. Otherwise calculate exact, isolated mark-to-market PnL from live ticks
-        try {
-          const live = await getLivePrice(pair);
-          if (live && (live.bid > 0 || live.ask > 0)) {
-            const isBuy = p.direction.toLowerCase() === "buy";
-            // Exit price: BUY closes at BID, SELL closes at ASK
-            const exitPrice = isBuy ? live.bid : live.ask;
-            const diff = isBuy ? (exitPrice - p.openPrice) : (p.openPrice - exitPrice);
+        const live = pairPriceMap.get(pair);
+        if (live && (live.bid > 0 || live.ask > 0)) {
+          const isBuy = p.direction.toLowerCase() === "buy";
+          // Exit price: BUY closes at BID, SELL closes at ASK
+          const exitPrice = isBuy ? live.bid : live.ask;
+          const diff = isBuy ? (exitPrice - p.openPrice) : (p.openPrice - exitPrice);
 
-            let contractSize = 100000;
-            if (cleanInst === "XAGUSD" || cleanInst === "SILVER") {
-              contractSize = isCent ? 50 : 5000;
-            } else if (cleanInst === "XAUUSD" || cleanInst === "GOLD") {
-              contractSize = isCent ? 1 : 100;
-            } else {
-              contractSize = isCent ? 1000 : 100000;
-            }
-
-            let pnlUsd = 0;
-            if (cleanInst.endsWith("JPY") || pair.endsWith("JPY")) {
-              const pnlJpy = diff * p.volume * contractSize;
-              pnlUsd = pnlJpy / (liveUsdJpyRate > 50 ? liveUsdJpyRate : 155.0);
-            } else {
-              pnlUsd = diff * p.volume * contractSize;
-            }
-
-            posUpl = isCent ? (pnlUsd * 100) : pnlUsd;
+          let contractSize = 100000;
+          if (cleanInst === "XAGUSD" || cleanInst === "SILVER") {
+            contractSize = isCent ? 50 : 5000;
+          } else if (cleanInst === "XAUUSD" || cleanInst === "GOLD") {
+            contractSize = isCent ? 1 : 100;
+          } else {
+            contractSize = isCent ? 1000 : 100000;
           }
-        } catch (err) {
-          console.warn(`[BROKER STATUS] Error calculating PnL for ${pair} (#${p.positionId}):`, err);
+
+          let pnlUsd = 0;
+          if (cleanInst.endsWith("JPY") || pair.endsWith("JPY")) {
+            const pnlJpy = diff * p.volume * contractSize;
+            pnlUsd = pnlJpy / (liveUsdJpyRate > 50 ? liveUsdJpyRate : 155.0);
+          } else {
+            pnlUsd = diff * p.volume * contractSize;
+          }
+
+          posUpl = isCent ? (pnlUsd * 100) : pnlUsd;
         }
       }
 
@@ -9821,7 +9837,7 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
         broker: activeTradingConfig.isDemo ? "Exness Demo" : "Exness Real Cent",
         createdDateUTC: p.createTime
       };
-    }));
+    });
 
     const legacyCapPositions = activeTradingConfig.disableCapitalSync ? [] : (capOpenPositions || []).map((p: any) => ({
       dealId: p.position.dealId,
