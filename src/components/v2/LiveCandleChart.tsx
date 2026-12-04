@@ -8,6 +8,7 @@ interface LiveCandleChartProps {
   entryPrice?: number | null;
   slPrice?: number | null;
   tpPrice?: number | null;
+  tp2Price?: number | null;
   sweepPrice?: number | null;
 }
 
@@ -20,6 +21,7 @@ export function LiveCandleChart({
   entryPrice,
   slPrice,
   tpPrice,
+  tp2Price,
   sweepPrice,
 }: LiveCandleChartProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
@@ -141,13 +143,13 @@ export function LiveCandleChart({
             chartRef.current.timeScale().fitContent();
           }
 
-          // Price Lines for SMC levels
+          // Price Lines for Trade & SMC levels
           if (entryPrice && entryPrice > 0) {
             seriesRef.current.createPriceLine({
               price: entryPrice,
               color: "#38BDF8",
-              lineWidth: 1,
-              lineStyle: LineStyle.Dashed,
+              lineWidth: 2,
+              lineStyle: LineStyle.Solid,
               axisLabelVisible: true,
               title: "ENTRY",
             });
@@ -156,20 +158,30 @@ export function LiveCandleChart({
             seriesRef.current.createPriceLine({
               price: slPrice,
               color: "#F43F5E",
-              lineWidth: 1,
+              lineWidth: 2,
               lineStyle: LineStyle.Dashed,
               axisLabelVisible: true,
-              title: "SL",
+              title: "STOP LOSS",
             });
           }
           if (tpPrice && tpPrice > 0) {
             seriesRef.current.createPriceLine({
               price: tpPrice,
               color: "#10B981",
-              lineWidth: 1,
+              lineWidth: 1.5,
               lineStyle: LineStyle.Dashed,
               axisLabelVisible: true,
-              title: "TP",
+              title: "TP1 (50% BE)",
+            });
+          }
+          if (tp2Price && tp2Price > 0) {
+            seriesRef.current.createPriceLine({
+              price: tp2Price,
+              color: "#059669",
+              lineWidth: 2,
+              lineStyle: LineStyle.Solid,
+              axisLabelVisible: true,
+              title: "TP2 (RUNNER)",
             });
           }
           if (sweepPrice && sweepPrice > 0) {
@@ -197,7 +209,7 @@ export function LiveCandleChart({
       isCancelled = true;
       clearInterval(iv);
     };
-  }, [pair, timeframe, entryPrice, slPrice, tpPrice, sweepPrice]);
+  }, [pair, timeframe, entryPrice, slPrice, tpPrice, tp2Price, sweepPrice]);
 
   return (
     <div className="w-full bg-[#0B0E14] rounded-2xl border border-zinc-800/80 p-3 sm:p-4 space-y-3 font-mono">
@@ -205,7 +217,10 @@ export function LiveCandleChart({
       <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2.5">
         <div className="flex items-center gap-2">
           <span className="font-bold text-white text-xs sm:text-sm">{pair}</span>
-          <span className="text-[10px] text-zinc-500 uppercase tracking-wider">TradingView Core</span>
+          <span className="text-[10px] text-emerald-400 font-semibold uppercase tracking-wider flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            Exness Direct Feed
+          </span>
           {candlesLoading && (
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
           )}

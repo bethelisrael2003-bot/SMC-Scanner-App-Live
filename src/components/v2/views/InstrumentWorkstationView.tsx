@@ -355,8 +355,9 @@ export const InstrumentWorkstationView: React.FC<InstrumentWorkstationProps> = (
         <div className="flex items-center justify-between px-2 pt-1 gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 min-w-0">
             <Activity className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-            <span className="text-xs font-bold text-white uppercase tracking-wider truncate">
-              {pair} TradingView Engine
+            <span className="text-xs font-bold text-white uppercase tracking-wider truncate flex items-center gap-1.5">
+              <span>{pair} Exness Direct Market Feed</span>
+              <span className="px-1.5 py-0.2 rounded text-[9px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">REAL-TIME</span>
             </span>
           </div>
 

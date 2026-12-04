@@ -519,8 +519,45 @@ export const AdvancedChartRoomView: React.FC<AdvancedChartRoomProps> = ({
       }
       smcPriceLinesRef.current = [];
 
+      // Live Active Exness Deal Lines (Direct Broker Execution Overlay)
+      if (activePosition) {
+        if (activePosition.entryPrice && activePosition.entryPrice > 0) {
+          const l = candleSeriesRef.current.createPriceLine({
+            price: activePosition.entryPrice,
+            color: "#38BDF8",
+            lineWidth: 2,
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: `EXNESS ENTRY (${activePosition.direction} ${activePosition.size}L)`,
+          });
+          smcPriceLinesRef.current.push(l);
+        }
+        if (activePosition.stopLevel && activePosition.stopLevel > 0) {
+          const l = candleSeriesRef.current.createPriceLine({
+            price: activePosition.stopLevel,
+            color: "#F43F5E",
+            lineWidth: 2,
+            lineStyle: LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: "EXNESS SL",
+          });
+          smcPriceLinesRef.current.push(l);
+        }
+        if (activePosition.profitLevel && activePosition.profitLevel > 0) {
+          const l = candleSeriesRef.current.createPriceLine({
+            price: activePosition.profitLevel,
+            color: "#10B981",
+            lineWidth: 2,
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: "EXNESS TP",
+          });
+          smcPriceLinesRef.current.push(l);
+        }
+      }
+
       // SMC Order Structure Price Lines
-      if (showSmcLevels && confluenceRecord) {
+      if (showSmcLevels && confluenceRecord && !activePosition) {
         if (confluenceRecord.entryPrice && confluenceRecord.entryPrice > 0) {
           const l = candleSeriesRef.current.createPriceLine({
             price: confluenceRecord.entryPrice,
