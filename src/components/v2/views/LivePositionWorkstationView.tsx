@@ -47,7 +47,7 @@ import {
   formatUSD,
   formatR,
 } from "../ui";
-import { LiveCandleChart } from "../LiveCandleChart";
+import { LiveCandleChart, type CandleTimeframe } from "../LiveCandleChart";
 import { backCoordinator } from "../navigation/BackCoordinator";
 
 export interface ActiveBrokerPosition {
@@ -270,7 +270,7 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
   }, [openPositions, dealId]);
 
   const pair = activePosition?.pair || "EUR/USD";
-  const [chartTf, setChartTf] = useState<"M15" | "H1" | "H4">("M15");
+  const [chartTf, setChartTf] = useState<CandleTimeframe>("M15");
   const { precision, pipSize } = useMemo(() => getInstrumentPrecision(pair), [pair]);
 
   // Linked VirtualTrade in database audit logs
@@ -617,6 +617,7 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
       <div className="w-full">
         <LiveCandleChart
           pair={pair}
+          direction={activePosition.direction}
           timeframe={chartTf}
           onTimeframeChange={setChartTf}
           entryPrice={activePosition.entryPrice}
