@@ -1323,8 +1323,9 @@ export const AdvancedChartRoomView: React.FC<AdvancedChartRoomProps> = ({
           </div>
         )}
 
-        <div className="text-[10px] text-zinc-500 hidden sm:block">
-          TradingView Lightweight Charts v5.2.1
+        <div className="text-[10px] text-emerald-400/80 font-mono hidden sm:flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span>Exness Direct Broker Feed Engine</span>
         </div>
       </div>
 
@@ -1342,15 +1343,15 @@ export const AdvancedChartRoomView: React.FC<AdvancedChartRoomProps> = ({
         <div className="flex items-center justify-between pb-1.5 border-b border-zinc-800/80 flex-wrap gap-2">
           <div className="flex items-center gap-1.5 text-zinc-300 font-mono text-[11px] font-bold">
             <Radio className="w-3.5 h-3.5 text-emerald-400" />
-            <span>FEED ARCHITECTURE &amp; RECONCILIATION</span>
+            <span>EXNESS BROKER FEED &amp; EXECUTION RECONCILIATION</span>
           </div>
 
           <div className="flex items-center gap-2">
             <Badge variant="neutral" size="xs">
-              M1 · M15 · H1 · H4 · D1
+              M1 · M5 · M15 · M30 · H1 · H4 · D1
             </Badge>
-            <Badge variant="neutral" size="xs">
-              TradingView Lightweight v5.2.1
+            <Badge variant="success" size="xs">
+              Exness Direct Real-Time Feed
             </Badge>
           </div>
         </div>
@@ -1361,16 +1362,16 @@ export const AdvancedChartRoomView: React.FC<AdvancedChartRoomProps> = ({
               Market Datafeed Origin
             </span>
             <p>
-              Candles stream via Exness Trading API &amp; APEX market data engine (endpoint: <code className="text-cyan-400 font-mono text-[10px]">/api/candles/{encodeURIComponent(activePair)}/{timeframe}</code>). Native M5 &amp; M30 timeframes enabled.
+              Candles and quotes stream directly from Exness Trading API &amp; APEX execution engine. Native M1, M5, M15, M30, and H1 timeframes are sourced straight from Exness broker servers.
             </p>
           </div>
 
           <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1">
             <span className="text-[10px] text-zinc-500 uppercase block font-bold font-mono">
-              Chart Library Governance
+              Active Trade Canvas
             </span>
             <p>
-              Chart rendering is powered by TradingView Lightweight Charts v5.2.1. TradingView Advanced Charts (Charting Library) is a proprietary commercial library requiring enterprise NDA licensing and is not distributed in this build.
+              When a trade is active on your Exness account, the chart automatically overlays your verified broker Entry, resting Stop Loss, and Take Profit levels right onto the candles.
             </p>
           </div>
         </div>

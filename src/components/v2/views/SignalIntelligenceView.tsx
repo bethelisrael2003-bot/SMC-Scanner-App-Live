@@ -283,7 +283,7 @@ export const SignalIntelligenceView: React.FC<SignalIntelligenceProps> = ({
               <button
                 onClick={() => onOpenInstrumentWorkstation(pair)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 hover:text-white transition-all cursor-pointer text-xs shrink-0 group"
-                title="Inspect TradingView Candlestick Chart"
+                title="Inspect Exness Candlestick Chart"
               >
                 <span className="font-bold whitespace-nowrap">View Live Chart</span>
                 <ExternalLink className="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
