@@ -911,11 +911,17 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       (p: any) => p.market && (p.market.epic === epic || p.market.symbol === trade.pair)
     );
     const exnCleanInstrument = APEX_TO_EXNESS_MAP[trade.pair] || trade.pair.replace("/", "");
-    const isAlreadyOpenOnExness = (exnSnapshot.positions || []).some(
-      (p: any) => p.instrument === exnCleanInstrument
+    const isAlreadyOpenOnExness = (exnSnapshot.positions || []).some((p: any) => {
+      const rawInst = p.instrument || "";
+      const mappedPair = EXNESS_TO_APEX_MAP[rawInst] || EXNESS_TO_APEX_MAP[rawInst.replace(/c$/i, "")] || rawInst.replace(/c$/i, "");
+      const cleanPInst = rawInst.replace(/c$/i, "");
+      return mappedPair === trade.pair || cleanPInst === exnCleanInstrument || rawInst === exnCleanInstrument;
+    });
+    const isAlreadyOpenInHistory = loadTrades().some(
+      (t: any) => t.status === "Open" && t.pair === trade.pair
     );
-    if (isAlreadyOpenOnCapital || isAlreadyOpenOnExness) {
-      console.log(`${execTag} Blocked: Active position on ${trade.pair} already open on broker.`);
+    if (isAlreadyOpenOnCapital || isAlreadyOpenOnExness || isAlreadyOpenInHistory) {
+      console.log(`${execTag} Blocked: Active position on ${trade.pair} already open (Exness: ${isAlreadyOpenOnExness}, Local DB: ${isAlreadyOpenInHistory}, Capital: ${isAlreadyOpenOnCapital}).`);
       return { success: false, reason: "Active position already open on broker" };
     }
 
@@ -1060,11 +1066,16 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       }
     }
 
-    // ── GUARD 4: Setup Hash Deduplication ─────────────────────────────
+    // ── GUARD 4: Setup Hash Deduplication (Persisted Across Restarts) ─────
     const dayKey = todayStr;
     const setupHash = `${trade.pair}:${trade.direction}:${trade.entryPrice.toFixed(3)}:${dayKey}`;
-    if (executedTradeHashes.has(setupHash)) {
-      console.log(`${execTag} Blocked: Duplicate setup hash already executed today (${setupHash}).`);
+    const hasTodayDuplicateInHistory = loadTrades().some((t: any) => {
+      const isToday = (t.timestamp || "").startsWith(dayKey);
+      const isSamePair = t.pair === trade.pair;
+      return isSamePair && (t.status === "Open" || (isToday && Math.abs(t.entryPrice - trade.entryPrice) < 0.005));
+    });
+    if (executedTradeHashes.has(setupHash) || hasTodayDuplicateInHistory) {
+      console.log(`${execTag} Blocked: Duplicate setup hash already executed/open today (${setupHash}).`);
       return { success: false, reason: "Duplicate setup already executed today" };
     }
 
