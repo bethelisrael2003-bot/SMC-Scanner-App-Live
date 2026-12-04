@@ -8053,6 +8053,26 @@ app.get("/api/candles/:pair/:timeframe", async (req, res) => {
   }
 });
 
+// High-speed real-time broker tick endpoint for live moving candles
+app.get("/api/tick/:pair", async (req, res) => {
+  try {
+    const rawPair = decodeURIComponent(req.params.pair);
+    const live = await getLivePrice(rawPair, false);
+    if (!live) return res.status(404).json({ error: "Price tick not available" });
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.json({
+      pair: rawPair,
+      bid: live.bid,
+      ask: live.ask,
+      mid: live.mid,
+      spread: live.spread_pips ?? 0,
+      time: Math.floor(Date.now() / 1000),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to fetch live tick", details: err.message });
+  }
+});
+
 app.get("/api/pair/:symbol", async (req, res) => {
   const pairSymbol = decodeURIComponent(req.params.symbol);
   if (!EPICS[pairSymbol]) {

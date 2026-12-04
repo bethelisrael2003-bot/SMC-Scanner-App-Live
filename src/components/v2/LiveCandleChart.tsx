@@ -15,7 +15,6 @@ import {
   ZoomOut,
   ShieldCheck,
   Activity,
-  Layers,
 } from "lucide-react";
 
 export type CandleTimeframe = "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
@@ -38,6 +37,16 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || "https://smc-scanner-backen
 
 const AVAILABLE_TIMEFRAMES: CandleTimeframe[] = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"];
 
+const TF_SECONDS: Record<CandleTimeframe, number> = {
+  M1: 60,
+  M5: 300,
+  M15: 900,
+  M30: 1800,
+  H1: 3600,
+  H4: 14400,
+  D1: 86400,
+};
+
 export function LiveCandleChart({
   pair,
   direction = "BUY",
@@ -55,11 +64,20 @@ export function LiveCandleChart({
   const chartRef = useRef<any>(null);
   const seriesRef = useRef<any>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
+  const livePriceLineRef = useRef<IPriceLine | null>(null);
+  const lastCandleRef = useRef<any>(null);
+  const prevPriceRef = useRef<number | null>(null);
   const hasFittedRef = useRef<boolean>(false);
 
   const [candlesLoading, setCandlesLoading] = useState(true);
   const [candleCount, setCandleCount] = useState(0);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [liveTick, setLiveTick] = useState<{
+    price: number;
+    direction: "up" | "down" | "flat";
+    time?: number;
+  } | null>(null);
+
   const [latestOhlc, setLatestOhlc] = useState<{
     open: number;
     high: number;
@@ -67,6 +85,7 @@ export function LiveCandleChart({
     close: number;
     time?: number;
   } | null>(null);
+
   const [hoveredOhlc, setHoveredOhlc] = useState<{
     open: number;
     high: number;
@@ -75,7 +94,7 @@ export function LiveCandleChart({
     time?: number;
   } | null>(null);
 
-  // Determine if Stop Loss is moved to Break-Even at entry (less than 0.05 / 0.0005 difference)
+  // Determine if Stop Loss is moved to Break-Even at entry
   const isBreakevenLocked = useMemo(() => {
     if (!entryPrice || !slPrice) return false;
     const diff = Math.abs(entryPrice - slPrice);
@@ -315,6 +334,12 @@ export function LiveCandleChart({
         }
       }
       priceLinesRef.current = [];
+      if (livePriceLineRef.current && seriesRef.current) {
+        try {
+          seriesRef.current.removePriceLine(livePriceLineRef.current);
+        } catch {}
+        livePriceLineRef.current = null;
+      }
       if (chartRef.current) {
         chartRef.current.remove();
         chartRef.current = null;
@@ -325,6 +350,7 @@ export function LiveCandleChart({
   // Reset fitted state when pair or timeframe changes
   useEffect(() => {
     hasFittedRef.current = false;
+    lastCandleRef.current = null;
   }, [pair, timeframe]);
 
   // Update price lines when levels or direction change
@@ -342,79 +368,176 @@ export function LiveCandleChart({
   }, []);
 
   // Quick Action: Zoom In / Zoom Out
-  const handleZoom = useCallback((direction: "in" | "out") => {
+  const handleZoom = useCallback((dir: "in" | "out") => {
     if (!chartRef.current) return;
     const timeScale = chartRef.current.timeScale();
     const currentSpacing = timeScale.options().barSpacing || 8;
-    const newSpacing = direction === "in" ? currentSpacing * 1.3 : currentSpacing * 0.75;
+    const newSpacing = dir === "in" ? currentSpacing * 1.3 : currentSpacing * 0.75;
     timeScale.applyOptions({ barSpacing: Math.max(2, Math.min(50, newSpacing)) });
   }, []);
 
-  // Fetch candle data for active pair and timeframe
+  // Primary Candle Fetch (loads base history from broker)
+  const fetchCandleData = useCallback(async () => {
+    try {
+      const encodedPair = encodeURIComponent(pair);
+      const res = await fetch(`${API_BASE_URL}/api/candles/${encodedPair}/${timeframe}`);
+      if (!res.ok) return;
+      const data = await res.json();
+
+      if (Array.isArray(data) && data.length > 0 && seriesRef.current) {
+        const formatted = data
+          .map((c: any) => ({
+            time: Number(c.time),
+            open: Number(c.open),
+            high: Number(c.high),
+            low: Number(c.low),
+            close: Number(c.close),
+          }))
+          .sort((a, b) => a.time - b.time);
+
+        // Deduplicate timestamps
+        const unique: any[] = [];
+        const seen = new Set();
+        for (const item of formatted) {
+          if (!seen.has(item.time)) {
+            seen.add(item.time);
+            unique.push(item);
+          }
+        }
+
+        seriesRef.current.setData(unique);
+        setCandleCount(unique.length);
+
+        if (unique.length > 0) {
+          const last = unique[unique.length - 1];
+          lastCandleRef.current = { ...last };
+          setLatestOhlc(last);
+        }
+
+        // Only fit on initial load/timeframe change to avoid resetting user's manual pan/zoom
+        if (!hasFittedRef.current && chartRef.current) {
+          chartRef.current.timeScale().fitContent();
+          hasFittedRef.current = true;
+        }
+
+        // Re-sync price lines cleanly
+        syncPriceLines();
+      }
+    } catch (err) {
+      console.error("[CANDLE CHART] Error loading candles:", err);
+    } finally {
+      setCandlesLoading(false);
+    }
+  }, [pair, timeframe, syncPriceLines]);
+
+  // Initial fetch and 20s background candle synchronization
+  useEffect(() => {
+    setCandlesLoading(true);
+    fetchCandleData();
+
+    // 20s sync to reconcile closed candle bodies with Exness official bar aggregates
+    const syncIv = setInterval(fetchCandleData, 20000);
+    return () => clearInterval(syncIv);
+  }, [fetchCandleData]);
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // HIGH-FREQUENCY REAL-TIME BROKER TICK ENGINE (1.5s HEARTBEAT)
+  // Powers live moving candles, dynamic wicks, and real-time tick pulsation
+  // ═══════════════════════════════════════════════════════════════════════════
   useEffect(() => {
     let isCancelled = false;
-    setCandlesLoading(true);
 
-    async function fetchCandleData() {
+    async function pollLiveTick() {
+      if (isCancelled || !seriesRef.current) return;
+
       try {
         const encodedPair = encodeURIComponent(pair);
-        const res = await fetch(`${API_BASE_URL}/api/candles/${encodedPair}/${timeframe}`);
-        if (!res.ok) throw new Error("Candle fetch failed");
-        const data = await res.json();
+        const res = await fetch(`${API_BASE_URL}/api/tick/${encodedPair}`);
+        if (!res.ok) return;
+        const tickData = await res.json();
+        if (isCancelled || !seriesRef.current) return;
 
-        if (!isCancelled && Array.isArray(data) && data.length > 0 && seriesRef.current) {
-          const formatted = data
-            .map((c: any) => ({
-              time: Number(c.time),
-              open: Number(c.open),
-              high: Number(c.high),
-              low: Number(c.low),
-              close: Number(c.close),
-            }))
-            .sort((a, b) => a.time - b.time);
+        const currentPrice = Number(tickData.bid ?? tickData.mid);
+        if (!currentPrice || Number.isNaN(currentPrice)) return;
 
-          // Deduplicate timestamps
-          const unique: any[] = [];
-          const seen = new Set();
-          for (const item of formatted) {
-            if (!seen.has(item.time)) {
-              seen.add(item.time);
-              unique.push(item);
-            }
-          }
-
-          seriesRef.current.setData(unique);
-          setCandleCount(unique.length);
-
-          if (unique.length > 0) {
-            const last = unique[unique.length - 1];
-            setLatestOhlc(last);
-          }
-
-          // Only fit on initial load/timeframe change to avoid resetting user's manual pan/zoom
-          if (!hasFittedRef.current && chartRef.current) {
-            chartRef.current.timeScale().fitContent();
-            hasFittedRef.current = true;
-          }
-
-          // Re-sync price lines cleanly
-          syncPriceLines();
+        // Calculate tick direction for UI pulsation
+        let tickDir: "up" | "down" | "flat" = "flat";
+        if (prevPriceRef.current !== null) {
+          if (currentPrice > prevPriceRef.current) tickDir = "up";
+          else if (currentPrice < prevPriceRef.current) tickDir = "down";
         }
-      } catch (err) {
-        console.error("[CANDLE CHART] Error loading candles:", err);
-      } finally {
-        if (!isCancelled) setCandlesLoading(false);
+        prevPriceRef.current = currentPrice;
+
+        setLiveTick({
+          price: currentPrice,
+          direction: tickDir,
+          time: tickData.time,
+        });
+
+        // Update / create live price line on chart axis
+        if (!livePriceLineRef.current && seriesRef.current) {
+          livePriceLineRef.current = seriesRef.current.createPriceLine({
+            price: currentPrice,
+            color: "#38BDF8",
+            lineWidth: 1,
+            lineStyle: LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: "LIVE BID",
+          });
+        } else if (livePriceLineRef.current) {
+          livePriceLineRef.current.applyOptions({
+            price: currentPrice,
+            color: tickDir === "up" ? "#10B981" : tickDir === "down" ? "#F43F5E" : "#38BDF8",
+            title: `BID ${currentPrice}`,
+          });
+        }
+
+        // Live in-progress candle formation & real-time movement
+        const tfDuration = TF_SECONDS[timeframe] || 900;
+        const tickTime = Number(tickData.time) || Math.floor(Date.now() / 1000);
+        const candleSlotTime = Math.floor(tickTime / tfDuration) * tfDuration;
+
+        if (lastCandleRef.current) {
+          if (lastCandleRef.current.time === candleSlotTime) {
+            // Update current active candle in real time (moves body & wicks continuously)
+            const updatedCandle = {
+              time: candleSlotTime,
+              open: lastCandleRef.current.open,
+              high: Math.max(lastCandleRef.current.high, currentPrice),
+              low: Math.min(lastCandleRef.current.low, currentPrice),
+              close: currentPrice,
+            };
+            lastCandleRef.current = updatedCandle;
+            seriesRef.current.update(updatedCandle);
+            setLatestOhlc(updatedCandle);
+          } else if (candleSlotTime > lastCandleRef.current.time) {
+            // New candle period has opened! Spawn next candle seamlessly
+            const newCandle = {
+              time: candleSlotTime,
+              open: currentPrice,
+              high: currentPrice,
+              low: currentPrice,
+              close: currentPrice,
+            };
+            lastCandleRef.current = newCandle;
+            seriesRef.current.update(newCandle);
+            setLatestOhlc(newCandle);
+            setCandleCount((prev) => prev + 1);
+          }
+        }
+      } catch {
+        // Safe ignore non-blocking network tick hiccups
       }
     }
 
-    fetchCandleData();
-    const iv = setInterval(fetchCandleData, 15000); // 15s refresh for live candle ticks
+    pollLiveTick();
+    const tickInterval = setInterval(pollLiveTick, 1500); // 1.5s high-frequency tick pulse
 
     return () => {
       isCancelled = true;
-      clearInterval(iv);
+      clearInterval(tickInterval);
     };
-  }, [pair, timeframe, syncPriceLines]);
+  }, [pair, timeframe]);
 
   const activeOhlc = hoveredOhlc || latestOhlc;
   const priceChange = activeOhlc ? activeOhlc.close - activeOhlc.open : 0;
@@ -438,18 +561,34 @@ export function LiveCandleChart({
           >
             {direction}
           </span>
+
+          {/* Real-time Ticking Indicator */}
           <span className="text-[10px] text-emerald-400 font-semibold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap px-2 py-0.5 rounded-full bg-emerald-950/40 border border-emerald-800/40 shrink-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 animate-pulse"></span>
-            Direct Feed
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 animate-ping"></span>
+            Live Exness Feed
           </span>
+
+          {/* Live Price Pulsation Badge */}
+          {liveTick && (
+            <span
+              className={`text-[11px] font-black font-mono px-2 py-0.5 rounded border whitespace-nowrap shrink-0 transition-colors duration-200 ${
+                liveTick.direction === "up"
+                  ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40 shadow-xs shadow-emerald-500/20"
+                  : liveTick.direction === "down"
+                  ? "bg-rose-500/20 text-rose-400 border-rose-500/40 shadow-xs shadow-rose-500/20"
+                  : "bg-zinc-900 text-zinc-200 border-zinc-700"
+              }`}
+            >
+              {liveTick.price.toFixed(pair.includes("JPY") ? 3 : pair.includes("XAG") || pair.includes("XAU") ? 2 : 5)}{" "}
+              {liveTick.direction === "up" ? "▲" : liveTick.direction === "down" ? "▼" : ""}
+            </span>
+          )}
+
           {isBreakevenLocked && (
             <span className="text-[10px] text-sky-400 font-semibold flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-950/40 border border-sky-800/40 whitespace-nowrap shrink-0">
               <ShieldCheck className="w-3 h-3 text-sky-400 shrink-0" />
               BE Protected
             </span>
-          )}
-          {candlesLoading && (
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
           )}
         </div>
 
@@ -555,6 +694,14 @@ export function LiveCandleChart({
           </div>
         )}
 
+        {/* Real-time Ticking Watermark Badge */}
+        <div className="absolute top-2 left-2 flex items-center gap-1.5 pointer-events-none z-10 opacity-70">
+          <span className="text-[9px] text-emerald-400/80 bg-black/60 px-2 py-0.5 rounded-full border border-emerald-500/20 flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            Tick Engine Active
+          </span>
+        </div>
+
         {/* Gesture & Nav Hint Overlay for Mobile */}
         <div className="absolute bottom-2 right-2 flex items-center gap-1.5 pointer-events-none z-10 opacity-70 hover:opacity-100 transition-opacity">
           <span className="text-[9px] text-zinc-500 bg-black/60 px-1.5 py-0.5 rounded border border-zinc-800/60 hidden sm:inline-block">
@@ -593,6 +740,11 @@ export function LiveCandleChart({
           {tpPrice && (
             <span className="flex items-center gap-1 text-emerald-400 whitespace-nowrap shrink-0">
               <span className="w-2 h-0.5 bg-emerald-400 shrink-0"></span> TP1 ({tpPrice})
+            </span>
+          )}
+          {tp2Price && (
+            <span className="flex items-center gap-1 text-emerald-600 whitespace-nowrap shrink-0">
+              <span className="w-2 h-0.5 bg-emerald-600 shrink-0"></span> TP2 ({tp2Price})
             </span>
           )}
         </div>
