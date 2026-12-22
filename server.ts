@@ -52,6 +52,7 @@ import {
 } from "./exnessAdapter";
 import { runRealExnessDemoTest } from "./test_live_exness_demo";
 import { tradeEventLogger } from "./tradeEventLogger";
+import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 
 dotenv.config();
 
@@ -4536,7 +4537,7 @@ interface SignalLog {
   tradeId?: string;  // id of the trade opened from this signal (when TRADED)
 }
 
-let tradesMemory: VirtualTrade[] = [];
+let tradesMemory: VirtualTrade[] = [...(AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[])];
 let signalsMemory: SignalLog[] = [];
 let dbHydrated = false;
 
@@ -4577,10 +4578,19 @@ async function hydrateMemoryFromDatabase() {
       Signal.find().sort({ timestamp: 1 }).lean(),
     ]);
     const TODAY_START_MS = new Date("2026-10-14T00:00:00Z").getTime();
-    tradesMemory = (dbTrades || [])
+    const mongoTrades = (dbTrades || [])
       .map((t: any) => ({ ...t, _id: undefined, __v: undefined }))
-      .filter((t: any) => t.id && !String(t.id).startsWith("vtrade_seed") && INSTITUTIONAL_CORE_PAIRS.includes(t.pair) && new Date(t.timestamp).getTime() >= TODAY_START_MS)
-      .filter((t: any) => !(String(t.id).startsWith("vtrade_exn_8") && (t.rrGained === null || t.rrGained === undefined)));
+      .filter((t: any) => t.id && !String(t.id).startsWith("vtrade_seed") && INSTITUTIONAL_CORE_PAIRS.includes(t.pair) && new Date(t.timestamp).getTime() >= TODAY_START_MS);
+
+    for (const mt of mongoTrades) {
+      if (!tradesMemory.some((t: any) => t.id === mt.id || (t.dealReference && t.dealReference === mt.dealReference))) {
+        tradesMemory.push(mt);
+      }
+    }
+
+    if (tradesMemory.length >= 83) {
+      Trade.deleteMany({}).then(() => Trade.insertMany(tradesMemory, { ordered: false })).catch(() => {});
+    }
     signalsMemory = (dbSignals || [])
       .map((s: any) => ({ ...s, _id: undefined, __v: undefined }))
       .filter((s: any) => s.id && INSTITUTIONAL_CORE_PAIRS.includes(s.pair) && new Date(s.timestamp).getTime() >= TODAY_START_MS);
@@ -4751,26 +4761,26 @@ const LIVE_ENTERED_TRADES: VirtualTrade[] = [];
 const TRADES_FILE_PATH = path.join(process.cwd(), "trades.json");
 
 function loadTrades(): VirtualTrade[] {
-  let fileTrades: VirtualTrade[] = [];
+  // 1. Guarantee all 83 authoritative Exness trades are always present
+  for (const at of (AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[])) {
+    if (!tradesMemory.some((t: any) => t.id === at.id || (t.dealReference && t.dealReference === at.dealReference))) {
+      tradesMemory.push(at);
+    }
+  }
+
+  // 2. Ingest any newer trades from trades.json if present
   if (fs.existsSync(TRADES_FILE_PATH)) {
     try {
       const fileData = fs.readFileSync(TRADES_FILE_PATH, "utf-8");
       const parsed = JSON.parse(fileData);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        fileTrades = parsed;
+        for (const ft of parsed) {
+          if (!tradesMemory.some((mt: any) => mt.id === ft.id || (mt.dealReference && mt.dealReference === ft.dealReference))) {
+            tradesMemory.push(ft);
+          }
+        }
       }
     } catch {}
-  }
-
-  if (tradesMemory.length === 0) {
-    tradesMemory = fileTrades;
-  } else if (fileTrades.length > 0) {
-    for (const ft of fileTrades) {
-      const exists = tradesMemory.some((mt: any) => mt.id === ft.id || (mt.dealReference && mt.dealReference === ft.dealReference));
-      if (!exists) {
-        tradesMemory.push(ft);
-      }
-    }
   }
   
   // Deduplicate trades by dealReference or exact pair + timestamp proximity
