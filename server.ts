@@ -7077,6 +7077,15 @@ setInterval(async () => {
 }, 4 * 60 * 1000);
 
 // REST Api Endpoints
+app.get("/api/diag/candle/:pair", async (req, res) => {
+  try {
+    const p = decodeURIComponent(req.params.pair);
+    const result = await exnessAdapter.getCandles(p, "M1", 2);
+    res.json({ success: true, count: result.length, latest: result[result.length - 1] });
+  } catch (e: any) {
+    res.json({ success: false, error: e.message });
+  }
+});
 
 // ── Admin authentication (2026-09-17, audit finding #4, hardened 2026-12-01) ──
 // All mutating endpoints require the x-admin-secret header (or Bearer token / adminSecret
