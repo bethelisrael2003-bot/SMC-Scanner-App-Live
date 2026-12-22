@@ -807,8 +807,8 @@ function calculateFixedDollarDealSize(pair: string, entryPrice: number, sl: numb
 const STANDARD_MAX_SPREADS: Record<string, number> = {
   "EUR/USD": 1.8,
   "GBP/JPY": 4.5,
-  "XAU/USD": 12.0,
-  "XAG/USD": 10.0,
+  "XAU/USD": 35.0,
+  "XAG/USD": 15.0,
 };
 
 function checkSundaySpreadArmor(pair: string, liveSpreadPips: number): { isLocked: boolean; reason?: string; threshold: number; isSundayReopen: boolean } {
@@ -1317,18 +1317,18 @@ async function getLivePrice(pair: string, forceFresh = false) {
     if (exnBars && exnBars.length > 0) {
       const latestBar = exnBars[exnBars.length - 1];
       const cleanInst = APEX_TO_EXNESS_MAP[pair] || pair.replace("/", "");
-      const spreadPips = EXNESS_DEFAULT_SPREADS[cleanInst] ?? (pair.includes("JPY") ? 0.015 : pair.includes("XAU") ? 0.30 : pair.includes("XAG") ? 0.02 : 0.00010);
-      const pipMultiplier = pair.includes("JPY") ? 0.01 : (pair.includes("XAG") || pair.includes("XAU") ? 0.01 : 0.0001);
-      const halfSpread = (spreadPips * pipMultiplier) / 2;
+      const spreadPrice = EXNESS_DEFAULT_SPREADS[cleanInst] ?? (pair.includes("JPY") ? 0.015 : pair.includes("XAU") ? 0.20 : pair.includes("XAG") ? 0.015 : 0.00010);
+      const halfSpread = spreadPrice / 2;
 
       const mid = latestBar.c;
-      const bid = Number((mid - halfSpread).toFixed(5));
-      const ask = Number((mid + halfSpread).toFixed(5));
-      const rawSpread = ask - bid;
+      const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
+      const bid = Number((mid - halfSpread).toFixed(decDigits));
+      const ask = Number((mid + halfSpread).toFixed(decDigits));
+      const rawSpread = Number((ask - bid).toFixed(decDigits));
 
       let pipMult = 10000;
       if (pair.includes("XAU") || pair.includes("GOLD")) {
-        pipMult = 10;
+        pipMult = 100;
       } else if (pair.includes("XAG") || pair.includes("SILVER")) {
         pipMult = 100;
       } else if (pair.includes("JPY")) {
@@ -1338,7 +1338,7 @@ async function getLivePrice(pair: string, forceFresh = false) {
       const priceData = {
         bid,
         ask,
-        spread: Number(rawSpread.toFixed(5)),
+        spread: rawSpread,
         spread_pips: Number((rawSpread * pipMult).toFixed(1)),
         mid,
         time: latestBar.t || new Date().toISOString(),
@@ -1376,7 +1376,7 @@ async function getLivePrice(pair: string, forceFresh = false) {
 
     let pipMult = 10000;
     if (pair.includes("XAU") || pair === "GOLD") {
-      pipMult = 10;
+      pipMult = 100;
     } else if (pair.includes("XAG") || pair === "SILVER") {
       pipMult = 100;
     } else if (pair.includes("JPY")) {
