@@ -4577,20 +4577,16 @@ async function hydrateMemoryFromDatabase() {
       Trade.find().sort({ timestamp: 1 }).lean(),
       Signal.find().sort({ timestamp: 1 }).lean(),
     ]);
-    const TODAY_START_MS = new Date("2026-10-14T00:00:00Z").getTime();
-    const mongoTrades = (dbTrades || [])
+    const dec21EndMs = new Date("2026-12-21T23:59:59Z").getTime();
+    const postDec21MongoTrades = (dbTrades || [])
       .map((t: any) => ({ ...t, _id: undefined, __v: undefined }))
-      .filter((t: any) => t.id && !String(t.id).startsWith("vtrade_seed") && INSTITUTIONAL_CORE_PAIRS.includes(t.pair) && new Date(t.timestamp).getTime() >= TODAY_START_MS);
+      .filter((t: any) => t.id && !String(t.id).startsWith("vtrade_seed") && INSTITUTIONAL_CORE_PAIRS.includes(t.pair) && new Date(t.timestamp).getTime() > dec21EndMs);
 
-    for (const mt of mongoTrades) {
-      if (!tradesMemory.some((t: any) => t.id === mt.id || (t.dealReference && t.dealReference === mt.dealReference))) {
-        tradesMemory.push(mt);
-      }
-    }
+    tradesMemory = [...(AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[]), ...postDec21MongoTrades];
 
-    if (tradesMemory.length >= 83) {
-      Trade.deleteMany({}).then(() => Trade.insertMany(tradesMemory, { ordered: false })).catch(() => {});
-    }
+    Trade.deleteMany({ timestamp: { $lte: "2026-12-21T23:59:59Z" } })
+      .then(() => Trade.insertMany(AUTHORITATIVE_EXNESS_TRADES, { ordered: false }))
+      .catch(() => {});
     signalsMemory = (dbSignals || [])
       .map((s: any) => ({ ...s, _id: undefined, __v: undefined }))
       .filter((s: any) => s.id && INSTITUTIONAL_CORE_PAIRS.includes(s.pair) && new Date(s.timestamp).getTime() >= TODAY_START_MS);
@@ -4761,71 +4757,20 @@ const LIVE_ENTERED_TRADES: VirtualTrade[] = [];
 const TRADES_FILE_PATH = path.join(process.cwd(), "trades.json");
 
 function loadTrades(): VirtualTrade[] {
-  // 1. Guarantee all 83 authoritative Exness trades are always present
-  for (const at of (AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[])) {
-    if (!tradesMemory.some((t: any) => t.id === at.id || (t.dealReference && t.dealReference === at.dealReference))) {
-      tradesMemory.push(at);
-    }
-  }
+  const authoritativeIds = new Set((AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[]).map((t: any) => t.id));
+  const dec21EndMs = new Date("2026-12-21T23:59:59Z").getTime();
 
-  // 2. Ingest any newer trades from trades.json if present
-  if (fs.existsSync(TRADES_FILE_PATH)) {
-    try {
-      const fileData = fs.readFileSync(TRADES_FILE_PATH, "utf-8");
-      const parsed = JSON.parse(fileData);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        for (const ft of parsed) {
-          if (!tradesMemory.some((mt: any) => mt.id === ft.id || (mt.dealReference && mt.dealReference === ft.dealReference))) {
-            tradesMemory.push(ft);
-          }
-        }
-      }
-    } catch {}
-  }
-  
-  // Deduplicate trades by dealReference or exact pair + timestamp proximity
-  const seenKeys = new Set<string>();
-  const deduped: VirtualTrade[] = [];
-  for (const t of tradesMemory) {
-    if (String(t.id || "").startsWith("vtrade_seed") || !INSTITUTIONAL_CORE_PAIRS.includes(t.pair)) {
-      continue;
-    }
-    const dealKey = t.dealReference ? `${t.pair}:${t.dealReference}` : String(t.id);
-    if (seenKeys.has(dealKey)) continue;
-    seenKeys.add(dealKey);
+  // Modern post-Dec 21 live trades only
+  const postDec21Trades = tradesMemory.filter((t: any) => {
+    if (authoritativeIds.has(t.id)) return false;
+    const ts = new Date(t.timestamp || 0).getTime();
+    return ts > dec21EndMs;
+  });
 
-    // Reconcile Exness Dec 02 Live Deals with verified fills and exact cash PnL
-    if (t.id === "vtrade_exn_386418886876069888" || (t.pair === "EUR/USD" && (t.timestamp || "").startsWith("2026-12-02"))) {
-      t.dollarPnl = 44.20;
-      t.realBrokerCashPnl = 44.20;
-      t.size = t.size || 0.35;
-      t.unitLabel = "lots";
-      t.broker = "exness";
-      t.dataQuality = "real-fill";
-    } else if (t.id === "vtrade_exn_386419143680720896" || (t.pair === "GBP/JPY" && (t.timestamp || "").startsWith("2026-12-02"))) {
-      t.dollarPnl = -32.85;
-      t.realBrokerCashPnl = -32.85;
-      t.size = t.size || 0.22;
-      t.unitLabel = "lots";
-      t.broker = "exness";
-      t.dataQuality = "real-fill";
-    } else if (t.id === "vtrade_exn_386437764352049152" || (t.pair === "XAG/USD" && (t.timestamp || "").startsWith("2026-12-02"))) {
-      t.dollarPnl = -25.20;
-      t.realBrokerCashPnl = -25.20;
-      t.size = t.size || 0.01;
-      t.unitLabel = "lots";
-      t.broker = "exness";
-      t.dataQuality = "real-fill";
-    } else if (typeof t.dollarPnl !== "number" && typeof t.realBrokerCashPnl !== "number" && typeof t.rrGained === "number") {
-      const fallback = Number((t.rrGained * 31.0).toFixed(2));
-      t.dollarPnl = fallback;
-      t.realBrokerCashPnl = fallback;
-    }
+  // Rebuild tradesMemory strictly from the authoritative 83 Exness records + live trades
+  tradesMemory = [...(AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[]), ...postDec21Trades];
 
-
-    deduped.push(t);
-  }
-  return deduped;
+  return tradesMemory;
 }
 
 function saveTrades(trades: VirtualTrade[]) {
@@ -5202,6 +5147,14 @@ async function syncClosedBrokerTrades() {
         modifiedExn = true;
         console.log(`[EXNESS RECONCILIATION] Reconciled trade ${existingTrade.id} (${pair}): entry @ ${entryPrice}, close @ ${closePrice}, PnL: ${safeCashPnl} USC, status: ${existingTrade.status} (${closeReason})`);
       } else {
+        // Only auto-ingest brand-new live trades executed after Dec 21, 2026.
+        // All deals up to Dec 21 are already fully accounted for in the verified authoritative record.
+        const dealTimeMs = new Date(entryDeal.eventTime || activeCloseDeal.eventTime || 0).getTime();
+        const dec21EndMs = new Date("2026-12-21T23:59:59Z").getTime();
+        if (dealTimeMs <= dec21EndMs) {
+          continue;
+        }
+
         // Auto-ingest closed deal into tradesMemory so history survives restarts
         const newTrade: VirtualTrade = {
           id: `vtrade_exn_${posId}`,
