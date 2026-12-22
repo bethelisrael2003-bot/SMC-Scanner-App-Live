@@ -407,16 +407,16 @@ export function findClassicSetup(
 
   /* Trade plan: entry at confirmation close. SL anchor is configurable:
      "sweep" (default, ICT standard — beyond the sweep wick) or "poi"
-     (beyond the POI far edge). Same 0.15 ATR buffer + 0.3 ATR floor. */
+     (beyond the POI far edge). Upgraded 0.40 ATR buffer + 0.65 ATR floor to survive re-sweeps. */
   const entry = lastM15.close;
-  const buffer = 0.15 * h1Atr;
+  const buffer = 0.40 * h1Atr;
   const anchorLevel = opts.slAnchor === "poi"
     ? (isBuy ? poiLow : poiHigh)
     : sweep.extreme;
   const rawStop = isBuy ? anchorLevel - buffer : anchorLevel + buffer;
   let slDistance = Math.abs(entry - rawStop);
   let stopLevel = rawStop;
-  const minStop = 0.3 * h1Atr;
+  const minStop = 0.65 * h1Atr;
   if (slDistance < minStop) {
     slDistance = minStop;
     stopLevel = isBuy ? entry - minStop : entry + minStop;

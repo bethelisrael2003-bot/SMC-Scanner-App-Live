@@ -1082,23 +1082,37 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     // Round Stop Loss and Take Profit to exact precision
     const decDigits = trade.pair.includes("JPY") ? 3 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 2 : 5);
 
-    // ── GUARD 5: Minimum Broker Stop Distance Floor ───────────────────
+    // ── GUARD 5: Institutional Volatility Stop Distance Floor & Spread Armor ───────
+    // Microscopic retail stops (3-8 pips) get hunted inside normal market noise & spread.
+    // Enforcing institutional breathing room floors (16-28 pips FX, $15 gold) allows
+    // position sizing to scale down volume while keeping cash risk identical.
     const rawStopDist = Math.abs(trade.entryPrice - trade.sl);
-    const minBrokerStopDist = trade.pair.includes("JPY") ? 0.15 : (trade.pair.includes("XAG") ? 0.25 : (trade.pair.includes("XAU") ? 3.0 : 0.0008));
+    const minBrokerStopDist = trade.pair.includes("JPY")
+      ? 0.280   // 28.0 pips for GBP/JPY
+      : (trade.pair.includes("XAG")
+          ? 0.50    // $0.50 for Silver
+          : (trade.pair.includes("XAU")
+              ? 15.00   // $15.00 for Gold
+              : 0.00160)); // 16.0 pips for EUR/USD
+
     let safeSl = trade.sl;
     if (rawStopDist < minBrokerStopDist) {
       safeSl = trade.direction === "BUY" ? trade.entryPrice - minBrokerStopDist : trade.entryPrice + minBrokerStopDist;
-      console.log(`${execTag} Adjusted tight stop from ${trade.sl} to broker-safe ${safeSl} (min ${minBrokerStopDist}).`);
+      console.log(`${execTag} Widened tight stop from ${trade.sl} to institutional minimum safe distance ${safeSl} (min ${minBrokerStopDist}).`);
     }
-    const stopLevel = Number(safeSl.toFixed(decDigits));
 
-    // Spread-compensated broker TP levels:
-    // For SELL orders, broker limit order closes on the ASK price.
-    // By offsetting the broker limit by the live spread, the trade fills naturally when the candlestick touches TP!
-    const spreadPips = liveSpreadCheck?.spread_pips || (trade.pair.includes("XAG") ? 5.0 : 2.0);
+    // Spread-compensated broker TP and SL levels:
+    // 1. For SELL orders, broker limit order closes on the ASK price.
+    //    By offsetting TP by the live spread, the trade fills naturally when the candlestick touches TP!
+    // 2. For SELL orders, broker STOP LOSS ALSO triggers on the ASK price!
+    //    Without spread compensation, an Ask price spike stops out the trade even if candlestick highs
+    //    never crossed the stop level. Adding (spread + 1.0 pip buffer) prevents Ask stop-hunting!
+    const spreadPips = liveSpreadCheck?.spread_pips || (trade.pair.includes("XAG") ? 5.0 : (trade.pair.includes("XAU") ? 30.0 : (trade.pair.includes("JPY") ? 3.0 : 1.8)));
     const pipMultiplier = trade.pair.includes("JPY") ? 0.01 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 0.01 : 0.0001);
     const spreadOffset = trade.direction === "SELL" ? spreadPips * pipMultiplier : 0;
+    const slSpreadPadding = trade.direction === "SELL" ? (spreadPips + 1.0) * pipMultiplier : 0;
 
+    const stopLevel = Number((safeSl + slSpreadPadding).toFixed(decDigits));
     const profitLevel1 = Number((trade.tp1 + spreadOffset).toFixed(decDigits));
 
     // Compute TP2 target (at least 1:2.0R to 1:2.5R)
@@ -1153,11 +1167,11 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       return { success: false, reason: riskEval.rejectionReason || `Risk limit exceeded: minimum permitted volume would exceed $${targetRiskUsd.toFixed(2)} maximum` };
     }
 
-    // ── Single Order Execution with In-Flight 50% Partial Close at TP1 & TP2 Runner ──
-    const dealLots = Math.max(0.02, riskEval.permittedLots);
+    // ── Single Order Execution with 100% Full Position Take Profit ──
+    const dealLots = riskEval.permittedLots;
     const unitLabel = isCent ? "cent lots" : "standard lots";
 
-    console.log(`[EXNESS EXECUTION] Submitting Single Market Order for ${trade.pair} ${trade.direction}: Lots=${dealLots} ${unitLabel} (Target Risk $${targetRiskUsd.toFixed(2)}, Theoretical Stop Risk $${riskEval.theoreticalStopRiskUsd.toFixed(2)}, Est All-In $${riskEval.estimatedAllInRiskUsd.toFixed(2)}), SL=${stopLevel}, TP1=${profitLevel1} (50% In-Flight Partial Close & Auto-BE), TP2=${profitLevel2} (Broker Limit)...`);
+    console.log(`[EXNESS EXECUTION] Submitting Market Order for ${trade.pair} ${trade.direction}: Lots=${dealLots} ${unitLabel} (Target Risk $${targetRiskUsd.toFixed(2)}, Theoretical Stop Risk $${riskEval.theoreticalStopRiskUsd.toFixed(2)}, Est All-In $${riskEval.estimatedAllInRiskUsd.toFixed(2)}), SL=${stopLevel}, TP=${profitLevel1} (100% Full Position Native Broker Limit)...`);
 
     let dealRef = `exn_${Date.now()}`;
     try {
@@ -1166,8 +1180,8 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
         side: trade.direction.toLowerCase() as "buy" | "sell",
         volume: dealLots,
         stopLossPrice: stopLevel,
-        takeProfitPrice: profitLevel2, // Native broker resting limit is set to TP2!
-        comment: `APEX SMC ${trade.grade} TP2`,
+        takeProfitPrice: profitLevel1, // Native broker resting limit set to TP1 for FULL volume!
+        comment: `APEX SMC ${trade.grade} TP`,
         idempotencyKey: "apex-" + crypto.createHash("sha256").update(setupHash).digest("hex").slice(0, 32),
       });
       dealRef = ack.operationId || dealRef;
@@ -1194,8 +1208,8 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       entryPrice: trade.entryPrice,
       sl: stopLevel,
       tp1: profitLevel1,
-      tp2: profitLevel2,
-      tp3: profitLevel2,
+      tp2: profitLevel1,
+      tp3: profitLevel1,
       initialSl: stopLevel,
       status: "Open",
       updatedAt: new Date().toISOString(),
@@ -1205,9 +1219,10 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       broker: "exness",
       size: dealLots,
       initialSize: dealLots,
-      partialCloseDone: false,
-      partialCashBanked: 0,
-      unitLabel: "lots"
+      unitLabel: "lots",
+      nearSlTested: false,
+      nearTpReached: false,
+      peakProgressToTp: 0
     };
 
     currentTrades.unshift(newVirtualTrade);
@@ -1223,7 +1238,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
         setupType: trade.source || "Automated Demo Execution",
         entryFillPrice: trade.entryPrice,
         initialSl: stopLevel,
-        initialTp: profitLevel2,
+        initialTp: profitLevel1,
         size: dealLots,
         dataQuality: exnessAdapter.getIsSimulationMode() ? "simulated" : "real-fill",
         timestamp: newVirtualTrade.timestamp,
@@ -1236,12 +1251,12 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     sendPushNotification({
       pair: trade.pair,
       direction: trade.direction,
-      grade: `${trade.grade} (SINGLE ORDER: 50% TP1 SCALE + TP2 RUNNER)`,
+      grade: trade.grade,
       entryPrice: trade.entryPrice,
       sl: stopLevel,
       tp1: profitLevel1,
-      rr: 2.5,
-      session: `Lots: ${dealLots} | TP1: ${profitLevel1} (50% Partial Close & BE) | TP2: ${profitLevel2} (Runner Limit)`
+      rr: trade.rr || 1.5,
+      session: `Lots: ${dealLots} | SL: ${stopLevel} | TP: ${profitLevel1} (Full Position)`
     }).catch(() => {});
 
     return { success: true, dealReference: dealRef };
@@ -3260,6 +3275,9 @@ const tradeSchema = new mongoose.Schema({
   partialCloseDone: Boolean,
   partialCashBanked: Number,
   initialSize: Number,
+  nearSlTested: Boolean,
+  nearTpReached: Boolean,
+  peakProgressToTp: Number,
 }, { minimize: false });
 
 const signalSchema = new mongoose.Schema({
@@ -4491,6 +4509,9 @@ interface VirtualTrade {
   partialCloseDone?: boolean;
   partialCashBanked?: number;
   initialSize?: number;
+  nearSlTested?: boolean;
+  nearTpReached?: boolean;
+  peakProgressToTp?: number;
 }
 
 interface SignalLog {
@@ -5629,21 +5650,10 @@ async function runBackgroundCycle() {
             trade.rawR = Number(pnlR.toFixed(4));
             trade.bidAtClose = live.bid;
             trade.askAtClose = live.ask;
-            if (trade.partialCloseDone && (brokerClosedReason === "TP2" || brokerClosedReason === "TP1")) {
-              const tp1R = slDist > 0 ? (trade.direction === "BUY" ? (trade.tp1 - trade.entryPrice) / slDist : (trade.entryPrice - trade.tp1) / slDist) : 1.5;
-              const tp2R = pnlR;
-              trade.rrGained = Number((0.5 * tp1R + 0.5 * tp2R).toFixed(2));
-            } else if (trade.partialCloseDone && (brokerClosedReason === "BE" || brokerClosedReason === "SL")) {
-              const tp1R = slDist > 0 ? (trade.direction === "BUY" ? (trade.tp1 - trade.entryPrice) / slDist : (trade.entryPrice - trade.tp1) / slDist) : 1.5;
-              trade.rrGained = Number((0.5 * tp1R).toFixed(2));
-              trade.status = "Closed - WIN";
-              trade.closeReason = "BE";
-            }
 
             if (realCashPnl !== null) {
-              const totalCash = (trade.partialCashBanked || 0) + realCashPnl;
-              (trade as any).dollarPnl = Number(totalCash.toFixed(2));
-              (trade as any).realBrokerCashPnl = Number(totalCash.toFixed(2));
+              (trade as any).dollarPnl = Number(realCashPnl.toFixed(2));
+              (trade as any).realBrokerCashPnl = Number(realCashPnl.toFixed(2));
             }
 
             try {
@@ -5719,168 +5729,169 @@ async function runBackgroundCycle() {
             }
           }
 
-          // ── IN-FLIGHT 50% PARTIAL CLOSE AT TP1 ──
-          const hitTp1 = trade.direction === "BUY"
-            ? checkPrice >= trade.tp1
-            : checkPrice <= trade.tp1;
+          // ════════════════════════════════════════════════════════════════
+          // ── QUANTITATIVE EXIT INTELLIGENCE: ESCAPE HATCH & PROXIMITY LOCK ──
+          // ════════════════════════════════════════════════════════════════
+          const currentR = slDist > 0
+            ? Number(((trade.direction === "BUY" ? (checkPrice - trade.entryPrice) : (trade.entryPrice - checkPrice)) / slDist).toFixed(4))
+            : 0;
 
-          if (!trade.partialCloseDone && hitTp1 && typeof trade.size === "number" && trade.size >= 0.02) {
-            const closeLots = Number((Math.floor((trade.size / 2) * 100) / 100).toFixed(2));
-            const remainingLots = Number((trade.size - closeLots).toFixed(2));
-
-            console.log(`[IN-FLIGHT PARTIAL CLOSE] 🎯 Trade ${trade.id} (${trade.pair}) reached TP1 (${trade.tp1})! Executing 50% partial close (${closeLots} lots)...`);
-
-            let partialCloseOk = false;
-            const exnPos = exnOpenPositions.find((p: any) => 
-              p.positionId === trade.dealReference ||
-              (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
-            );
-            const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
-
-            if (targetPosId) {
-              try {
-                partialCloseOk = await exnessAdapter.closePosition(targetPosId, closeLots);
-                console.log(`[IN-FLIGHT PARTIAL CLOSE] Exness partial close of ${closeLots} lots on #${targetPosId}: ${partialCloseOk ? "CONFIRMED SUCCESS" : "FAILED / REJECTED"}`);
-              } catch (pErr: any) {
-                console.error(`[IN-FLIGHT PARTIAL CLOSE ERROR] #${targetPosId}:`, pErr.message);
-              }
-            } else {
-              partialCloseOk = true;
-            }
-
-            if (partialCloseOk) {
-              trade.partialCloseDone = true;
-              trade.size = remainingLots;
-              trade.breakevenTriggered = true;
-              trade.sl = trade.entryPrice;
-              trade.updatedAt = new Date().toISOString();
-
-              const tp1R = slDist > 0 ? (trade.direction === "BUY" ? (trade.tp1 - trade.entryPrice) / slDist : (trade.entryPrice - trade.tp1) / slDist) : 1.5;
-              const bankedCash = Number((tp1R * 0.5 * 31.0).toFixed(2));
-              trade.partialCashBanked = bankedCash;
-
-              console.log(`[IN-FLIGHT PARTIAL CLOSE] 💰 Banked 50% profit (+${bankedCash} USC, ${tp1R.toFixed(2)}R). Position volume updated to ${remainingLots} lots.`);
-
-              // Sync Breakeven Stop to Exness with Freeze Buffer
-              const decDigits = trade.pair.includes("JPY") ? 3 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 2 : 5);
-              const minBrokerStopDist = trade.pair.includes("JPY") ? 0.15 : (trade.pair.includes("XAG") ? 0.25 : (trade.pair.includes("XAU") ? 3.0 : 0.0008));
-              const targetBePrice = Number(trade.entryPrice.toFixed(decDigits));
-
-              const distFromCurrent = trade.direction === "BUY" ? (checkPrice - targetBePrice) : (targetBePrice - checkPrice);
-              let brokerStopPrice = targetBePrice;
-              if (distFromCurrent < minBrokerStopDist) {
-                const bufferedMin = Number((minBrokerStopDist * 1.05).toFixed(decDigits));
-                brokerStopPrice = trade.direction === "BUY"
-                  ? Number((checkPrice - bufferedMin).toFixed(decDigits))
-                  : Number((checkPrice + bufferedMin).toFixed(decDigits));
-              }
-
-              if (targetPosId) {
-                exnessAdapter.updatePositionStop({
-                  positionId: targetPosId,
-                  sltpOrderId: exnPos?.sltpOrderId,
-                  stopLossPrice: brokerStopPrice,
-                  takeProfitPrice: trade.tp2,
-                  instrument: trade.pair
-                }).catch(err => console.warn(`[PARTIAL CLOSE BE SYNC] Error moving stop: ${err.message}`));
-              }
-
-              sendPushNotification({
-                pair: trade.pair,
-                direction: trade.direction,
-                grade: `${trade.grade} (50% PARTIALLY CLOSED AT TP1)`,
-                entryPrice: trade.entryPrice,
-                sl: brokerStopPrice,
-                tp1: trade.tp2,
-                rr: 2.5,
-                session: `Banked +${bankedCash} USC at TP1. Remaining ${remainingLots} lots running risk-free to TP2 (${trade.tp2})`
-              }).catch(() => {});
-            }
+          // ── 1. THE ESCAPE HATCH: ARM ON DEEP NEAR-SL ADVERSE EXCURSION (MAE <= -0.75R) ──
+          if (!trade.nearSlTested && currentR <= -0.75) {
+            trade.nearSlTested = true;
+            trade.updatedAt = new Date().toISOString();
+            console.log(`[ESCAPE HATCH ARMED] ⚠️ Trade ${trade.id} (${trade.pair}) entered near-SL danger zone (${currentR.toFixed(2)}R, adverse excursion >= 75%). Relief exit armed.`);
           }
 
-          // Breakeven logic guard: If price hits a 1:1 R:R distance, set virtual SL to Entry Price
-          // Part 2: Confirmed active, correct, and independent of manual tagging.
-          // Applies to ALL system-generated trades (status === "Open") automatically.
-          if (!trade.breakevenTriggered && slDist > 0) {
-            const hitBreakeven = trade.direction === "BUY"
-              ? checkPrice >= trade.entryPrice + slDist
-              : checkPrice <= trade.entryPrice - slDist;
+          // ── 2. THE ESCAPE HATCH: TRIGGER ON RELIEF BOUNCE BACK TO ENTRY / SLIGHT PROFIT (>= +0.05R) ──
+          if (trade.nearSlTested && currentR >= 0.05) {
+            console.log(`[ESCAPE HATCH TRIGGERED] 🚪 Trade ${trade.id} (${trade.pair}) bounced out of near-SL zone back to entry (+${currentR.toFixed(2)}R). Executing emergency relief exit to avoid second-leg stop out!`);
 
-            if (hitBreakeven) {
-              const originalSl = trade.sl;
-              trade.sl = trade.entryPrice;
-              trade.breakevenTriggered = true;
-              trade.updatedAt = new Date().toISOString();
-              console.log(`[BE] Trade ${trade.id} (${trade.pair}) reached 1:1 R:R. SL moved from ${originalSl} to entry ${trade.entryPrice}. Current price: ${checkPrice}`);
-
-              // ── TARGET 1 & 4: SYNC BREAKEVEN STOP TO EXNESS BROKER WITH FREEZE LEVEL BUFFER ──
-              const decDigits = trade.pair.includes("JPY") ? 3 : (trade.pair.includes("XAG") || trade.pair.includes("XAU") ? 2 : 5);
-              const minBrokerStopDist = trade.pair.includes("JPY") ? 0.15 : (trade.pair.includes("XAG") ? 0.25 : (trade.pair.includes("XAU") ? 3.0 : 0.0008));
-              const targetBePrice = Number(trade.entryPrice.toFixed(decDigits));
-
-              // Verify current market price is at least minBrokerStopDist away from targetBePrice (freeze level check)
-              const distFromCurrent = trade.direction === "BUY"
-                ? (checkPrice - targetBePrice)
-                : (targetBePrice - checkPrice);
-
-              let brokerStopPrice = targetBePrice;
-              if (distFromCurrent < minBrokerStopDist) {
-                // Safety buffer (5% extra) to strictly satisfy Exness freeze/stop level requirements
-                const bufferedMin = Number((minBrokerStopDist * 1.05).toFixed(decDigits));
-                brokerStopPrice = trade.direction === "BUY"
-                  ? Number((checkPrice - bufferedMin).toFixed(decDigits))
-                  : Number((checkPrice + bufferedMin).toFixed(decDigits));
-                console.warn(`[EXNESS BE FREEZE BUFFER] Current price ${checkPrice} is within freeze level (${distFromCurrent.toFixed(decDigits)} < ${minBrokerStopDist}). Adjusted broker stop to safe buffer level: ${brokerStopPrice}`);
-              }
-
-              if (trade.dealReference || isTradeOnExness) {
+            if (trade.dealReference || trade.isLiveOnBroker || isTradeOnExness) {
+              try {
                 const exnPos = exnOpenPositions.find((p: any) => 
                   p.positionId === trade.dealReference ||
                   (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
                 );
                 const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
                 if (targetPosId) {
-                  try {
-                    console.log(`[EXNESS BE SYNC] 🛡️ Updating Stop Loss on Exness position #${targetPosId} for ${trade.pair} to Breakeven level ${brokerStopPrice}...`);
-                    const brokerSuccess = await exnessAdapter.updatePositionStop({
-                      positionId: targetPosId,
-                      sltpOrderId: exnPos?.sltpOrderId,
-                      stopLossPrice: brokerStopPrice,
-                      takeProfitPrice: trade.tp2 || trade.tp1,
-                      instrument: trade.pair
-                    });
-                    console.log(`[EXNESS BE SYNC] Stop Loss amendment on Exness position #${targetPosId}: ${brokerSuccess ? "CONFIRMED SUCCESS" : "FAILED / REJECTED"}`);
-                  } catch (beErr: any) {
-                    console.error(`[EXNESS BE SYNC ERROR] Failed to move SL to Breakeven on Exness position #${targetPosId}:`, beErr.message);
+                  console.log(`[ESCAPE HATCH] Closing Exness position #${targetPosId} for ${trade.pair}...`);
+                  const closed = await exnessAdapter.closePosition(targetPosId);
+                  console.log(`[ESCAPE HATCH] Exness position #${targetPosId} close status: ${closed ? "CONFIRMED CLOSED" : "FAILED / REJECTED"}`);
+                }
+
+                if (!activeTradingConfig.disableCapitalSync) {
+                  const openBrokerPositions = await getCapitalOpenPositions();
+                  const brokerPos = openBrokerPositions.find((p: any) => {
+                    const pEpic = p.position?.epic || p.market?.epic || p.market?.instrumentName;
+                    return doesBrokerPositionMatchTrade(trade.pair, pEpic);
+                  });
+                  if (brokerPos && brokerPos.position?.dealId) {
+                    await closeCapitalPosition(brokerPos.position.dealId);
                   }
+                }
+              } catch (err) {
+                console.error(`[ESCAPE HATCH] Error closing broker position for ${trade.pair}:`, err);
+              }
+            }
+
+            trade.status = currentR >= 0 ? "Closed - WIN" : "Closed - LOSS";
+            trade.rrGained = Number(currentR.toFixed(2));
+            trade.closePrice = Number(checkPrice.toFixed(5));
+            trade.closeReason = "ESCAPE_HATCH_SCRATCH";
+            trade.closeTimestamp = new Date().toISOString();
+            trade.updatedAt = new Date().toISOString();
+
+            try {
+              tradeEventLogger.logTradeClose({
+                tradeIdOrRef: trade.dealReference || trade.id,
+                exitFillPrice: trade.closePrice,
+                bidAtClose: live.bid,
+                askAtClose: live.ask,
+                rawR: Number(currentR.toFixed(4)),
+                clampedR: trade.rrGained,
+                closedBy: "BOT_RULE:ESCAPE_HATCH_SCRATCH",
+                closeReasonTag: "ESCAPE_HATCH_SCRATCH",
+                dataQuality: "estimated",
+                timestamp: trade.closeTimestamp,
+              });
+            } catch {}
+
+            sendPushNotification({
+              pair: trade.pair,
+              direction: trade.direction,
+              grade: `${trade.grade} (ESCAPE HATCH SCRATCH)`,
+              entryPrice: trade.entryPrice,
+              sl: trade.initialSl,
+              tp1: trade.tp1,
+              rr: trade.rrGained,
+              session: `Bounced from deep near-SL drawdown back to entry. Scratched at +${trade.rrGained}R to avoid rollover stop-loss.`
+            }).catch(() => {});
+
+            console.log(`[BACKGROUND ENGINE] ESCAPE HATCH: Trade ${trade.id} (${trade.pair}) closed at ${checkPrice} (+${trade.rrGained}R scratch)`);
+            continue;
+          }
+
+          // ── 3. THE PROXIMITY LOCK: DETECT >= 80% PROGRESS TO TP & LOCK IN REVERSAL ──
+          const tpDist = Math.abs(trade.tp1 - trade.entryPrice);
+          if (tpDist > 0) {
+            const currentProgressToTp = Number(((trade.direction === "BUY"
+              ? (checkPrice - trade.entryPrice) / tpDist
+              : (trade.entryPrice - checkPrice) / tpDist)).toFixed(4));
+
+            if (currentProgressToTp >= 0.80) {
+              trade.nearTpReached = true;
+              trade.peakProgressToTp = Math.max(trade.peakProgressToTp || 0, currentProgressToTp);
+              trade.updatedAt = new Date().toISOString();
+            }
+
+            // If reached >= 80% of TP, but pulls back below 70% (exhaustion / front-run reversal)
+            if (trade.nearTpReached && currentProgressToTp <= 0.70) {
+              console.log(`[PROXIMITY LOCK TRIGGERED] 🎯 Trade ${trade.id} (${trade.pair}) reached ${(trade.peakProgressToTp! * 100).toFixed(0)}% of TP, now reversing at ${(currentProgressToTp * 100).toFixed(0)}% (+${currentR.toFixed(2)}R). Banking full position profit at market!`);
+
+              if (trade.dealReference || trade.isLiveOnBroker || isTradeOnExness) {
+                try {
+                  const exnPos = exnOpenPositions.find((p: any) => 
+                    p.positionId === trade.dealReference ||
+                    (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
+                  );
+                  const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
+                  if (targetPosId) {
+                    console.log(`[PROXIMITY LOCK] Closing Exness position #${targetPosId} for ${trade.pair}...`);
+                    const closed = await exnessAdapter.closePosition(targetPosId);
+                    console.log(`[PROXIMITY LOCK] Exness position #${targetPosId} close status: ${closed ? "CONFIRMED CLOSED" : "FAILED / REJECTED"}`);
+                  }
+
+                  if (!activeTradingConfig.disableCapitalSync) {
+                    const openBrokerPositions = await getCapitalOpenPositions();
+                    const brokerPos = openBrokerPositions.find((p: any) => {
+                      const pEpic = p.position?.epic || p.market?.epic || p.market?.instrumentName;
+                      return doesBrokerPositionMatchTrade(trade.pair, pEpic);
+                    });
+                    if (brokerPos && brokerPos.position?.dealId) {
+                      await closeCapitalPosition(brokerPos.position.dealId);
+                    }
+                  }
+                } catch (err) {
+                  console.error(`[PROXIMITY LOCK] Error closing broker position for ${trade.pair}:`, err);
                 }
               }
 
+              trade.status = "Closed - WIN";
+              trade.rrGained = Number(currentR.toFixed(2));
+              trade.closePrice = Number(checkPrice.toFixed(5));
+              trade.closeReason = "PROXIMITY_LOCK_WIN";
+              trade.closeTimestamp = new Date().toISOString();
+              trade.updatedAt = new Date().toISOString();
+
               try {
-                tradeEventLogger.logStopAmendment({
+                tradeEventLogger.logTradeClose({
                   tradeIdOrRef: trade.dealReference || trade.id,
-                  oldSl: originalSl,
-                  newSl: brokerStopPrice,
-                  oldTp: trade.tp2 || trade.tp1,
-                  newTp: trade.tp2 || trade.tp1,
-                  reason: "1:1 R:R Breakeven reached",
-                  amendedByRule: "BOT_RULE:BREAKEVEN_1_1",
-                  brokerAck: Boolean(trade.dealReference || trade.isLiveOnBroker || isTradeOnExness),
+                  exitFillPrice: trade.closePrice,
+                  bidAtClose: live.bid,
+                  askAtClose: live.ask,
+                  rawR: Number(currentR.toFixed(4)),
+                  clampedR: trade.rrGained,
+                  closedBy: "BOT_RULE:PROXIMITY_LOCK_WIN",
+                  closeReasonTag: "PROXIMITY_LOCK_WIN",
+                  dataQuality: "estimated",
+                  timestamp: trade.closeTimestamp,
                 });
               } catch {}
-              // Log to queryable BE log
-              breakevenLog.push({
-                timestamp: new Date().toISOString(),
-                tradeId: trade.id,
+
+              sendPushNotification({
                 pair: trade.pair,
                 direction: trade.direction,
+                grade: `${trade.grade} (PROXIMITY LOCK WIN)`,
                 entryPrice: trade.entryPrice,
-                originalSl,
-                newSl: brokerStopPrice,
-                triggerPrice: checkPrice,
-                rrAtTrigger: 1.0,
-              });
-              if (breakevenLog.length > 200) breakevenLog = breakevenLog.slice(-200);
+                sl: trade.initialSl,
+                tp1: trade.tp1,
+                rr: trade.rrGained,
+                session: `Reached ${(trade.peakProgressToTp! * 100).toFixed(0)}% of TP. Locked in +${trade.rrGained}R profit on reversal!`
+              }).catch(() => {});
+
+              console.log(`[BACKGROUND ENGINE] PROXIMITY LOCK: Trade ${trade.id} (${trade.pair}) closed at ${checkPrice} (+${trade.rrGained}R WIN)`);
+              continue;
             }
           }
 
@@ -6127,8 +6138,7 @@ async function runBackgroundCycle() {
           let outcomeStatus: "Closed - WIN" | "Closed - LOSS" | null = null;
           let rrGained = 0;
 
-          const targetTp = trade.tp2 || trade.tp1;
-          const isTp2Target = Boolean(trade.tp2 && trade.tp2 !== trade.tp1);
+          const targetTp = trade.tp1;
 
           if (trade.direction === "BUY") {
             if (checkPrice <= trade.sl) {
@@ -6173,8 +6183,8 @@ async function runBackgroundCycle() {
             trade.closeReason = trade.breakevenTriggered && outcomeStatus === "Closed - LOSS"
               ? "BE"
               : (trade.direction === "BUY"
-                  ? (checkPrice >= targetTp ? (isTp2Target ? "TP2" : "TP1") : "SL")
-                  : (checkPrice <= targetTp ? (isTp2Target ? "TP2" : "TP1") : "SL"));
+                  ? (checkPrice >= targetTp ? "TP1" : "SL")
+                  : (checkPrice <= targetTp ? "TP1" : "SL"));
             trade.closeTimestamp = new Date().toISOString();
             trade.updatedAt = new Date().toISOString();
             try {
@@ -9530,10 +9540,11 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
     confluenceGrade = "A";
     riskPct = 4.0; // 4.0% Standard Risk
     const entryP = candidateDir === "BUY" ? curAsk : curBid;
-    const slBuffer = 1.2 * m15AtrVal;
+    const minStopDist = pair.includes("JPY") ? 0.280 : (pair.includes("XAG") ? 0.50 : (pair.includes("XAU") ? 15.00 : 0.00160));
+    const slBuffer = Math.max(1.8 * m15AtrVal, minStopDist * 0.75);
     const extreme = sweepExtreme > 0 ? sweepExtreme : (candidateDir === "BUY" ? priorLow20 : priorHigh20);
     const slP = candidateDir === "BUY" ? extreme - slBuffer : extreme + slBuffer;
-    const rDist = Math.max(pSize * 10, Math.abs(entryP - slP));
+    const rDist = Math.max(minStopDist, Math.abs(entryP - slP));
     const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
 
     // Structural TP anchoring: 2 pips inside opposing 20-bar liquidity extreme
@@ -9595,24 +9606,26 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
   let potentialGainTp2 = 0;
 
   if (activeSetup) {
-    entryPrice = activeSetup.direction === "BUY" ? curAsk : curBid;
+    const plannedEntry = activeSetup.entry || (activeSetup.direction === "BUY" ? curAsk : curBid);
+    const curP = activeSetup.direction === "BUY" ? curAsk : curBid;
+    entryPrice = curP;
     sl = activeSetup.sl;
     tp1 = activeSetup.tp1;
     tp2 = activeSetup.tp2 || activeSetup.tp;
     const riskDist = Math.abs(entryPrice - sl);
     slPips = Math.round((riskDist / pSize) * 10) / 10;
 
-    // ── LIVE PRICE DRIFT & STALE GUARD ───────────────────────────────
-    // If market price has already moved favorably away from entry by more than maxDrift,
-    // the entry window has closed. Mark as IN PROGRESS so user does not chase.
-    const curP = activeSetup.direction === "BUY" ? curAsk : curBid;
-    const driftPips = Math.round((Math.abs(curP - entryPrice) / pSize) * 10) / 10;
-    const maxDriftPips = pair.includes("XAU") ? 15 : (pair.includes("XAG") ? 8 : (pair.includes("JPY") ? 6 : 3.5));
-    const movedInFavor = activeSetup.direction === "BUY" ? curP > entryPrice : curP < entryPrice;
+    // ── LIVE PRICE DRIFT & CHASE GUARD ───────────────────────────────
+    // Compare live market price against the original structural planned entry.
+    // If market price has already moved favorably away by more than maxDrift,
+    // the entry window has closed. Mark as IN PROGRESS so the bot does NOT chase at market!
+    const driftPips = Math.round((Math.abs(curP - plannedEntry) / pSize) * 10) / 10;
+    const maxDriftPips = pair.includes("XAU") ? 20 : (pair.includes("XAG") ? 10 : (pair.includes("JPY") ? 8 : 4.0));
+    const movedInFavor = activeSetup.direction === "BUY" ? curP > plannedEntry : curP < plannedEntry;
 
     if (movedInFavor && driftPips > maxDriftPips) {
       confluenceGrade = "WAIT";
-      reasoning = `TRADE IN PROGRESS / ENTRY MISSED: Price moved +${driftPips} pips past planned entry. Entry window closed. Do not chase.`;
+      reasoning = `TRADE IN PROGRESS / ENTRY MISSED: Price moved +${driftPips} pips past planned entry (${plannedEntry}). Entry window closed. Anti-chase protection active.`;
     }
 
     cashRisk = Math.round(balance * (riskPct / 100.0) * 100) / 100;

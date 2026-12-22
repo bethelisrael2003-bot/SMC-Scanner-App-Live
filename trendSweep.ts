@@ -267,9 +267,15 @@ export function evaluateTrendSweep(
 
     if (sweptSellLiquidity && closedBackInside && isBullishCandle) {
       const entry = roundToPairTick(pair, bar.close);
-      const slRaw = bar.low - 1.2 * curAtr;
-      const sl = roundToPairTick(pair, slRaw);
-      const risk = roundToPairTick(pair, entry - sl);
+      const minStopBuffer = pair.includes("JPY") ? 0.280 : (pair.includes("XAG") ? 0.50 : (pair.includes("XAU") ? 15.00 : 0.00160));
+      const slBuffer = Math.max(1.8 * curAtr, minStopBuffer * 0.70);
+      const slRaw = bar.low - slBuffer;
+      let sl = roundToPairTick(pair, slRaw);
+      let risk = roundToPairTick(pair, entry - sl);
+      if (risk < minStopBuffer) {
+        sl = roundToPairTick(pair, entry - minStopBuffer);
+        risk = minStopBuffer;
+      }
 
       if (risk > 0) {
         // Structural TP1 anchoring: front-run prior 20-bar high by 2 pips
@@ -332,9 +338,15 @@ export function evaluateTrendSweep(
 
     if (sweptBuyLiquidity && closedBackInside && isBearishCandle) {
       const entry = roundToPairTick(pair, bar.close);
-      const slRaw = bar.high + 1.2 * curAtr;
-      const sl = roundToPairTick(pair, slRaw);
-      const risk = roundToPairTick(pair, sl - entry);
+      const minStopBuffer = pair.includes("JPY") ? 0.280 : (pair.includes("XAG") ? 0.50 : (pair.includes("XAU") ? 15.00 : 0.00160));
+      const slBuffer = Math.max(1.8 * curAtr, minStopBuffer * 0.70);
+      const slRaw = bar.high + slBuffer;
+      let sl = roundToPairTick(pair, slRaw);
+      let risk = roundToPairTick(pair, sl - entry);
+      if (risk < minStopBuffer) {
+        sl = roundToPairTick(pair, entry + minStopBuffer);
+        risk = minStopBuffer;
+      }
 
       if (risk > 0) {
         // Structural TP1 anchoring: front-run prior 20-bar low by 2 pips

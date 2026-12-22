@@ -252,21 +252,30 @@ export const APEX_TO_EXNESS_TIMEFRAMES: Record<string, string> = {
 };
 
 /**
- * Loads and validates an Ed25519 signing key from either a 128-hex character string
- * or a PKCS#8 PEM string.
+ * Loads and validates an Ed25519 signing key from any standard format:
+ * - 64-hex character seed (32 bytes)
+ * - 128-hex character string (32-byte seed + 32-byte public key)
+ * - 44-character Base64 seed
+ * - PKCS#8 PEM string
  */
 export function loadSigningKey(text: string): KeyObject {
-  const input = text.trim();
+  const clean = text.trim().replace(/^["']+|["']+$/g, '');
   let key: KeyObject;
 
-  if (input.startsWith("-----BEGIN PRIVATE KEY-----")) {
-    key = createPrivateKey(input);
-  } else {
-    if (!/^[0-9a-fA-F]{128}$/.test(input)) {
-      throw new Error("Expected 128 hex characters or unencrypted PKCS#8 PEM");
-    }
-    const raw = Buffer.from(input, "hex");
-    // RFC 8410 PKCS#8 DER wrapper for a 32-byte Ed25519 seed.
+  if (clean.includes("-----BEGIN")) {
+    key = createPrivateKey(clean);
+  } else if (/^[0-9a-fA-F]{64}$/.test(clean)) {
+    const raw = Buffer.from(clean, "hex");
+    key = createPrivateKey({
+      key: Buffer.concat([
+        Buffer.from("302e020100300506032b657004220420", "hex"),
+        raw,
+      ]),
+      format: "der",
+      type: "pkcs8",
+    });
+  } else if (/^[0-9a-fA-F]{128}$/.test(clean)) {
+    const raw = Buffer.from(clean, "hex");
     key = createPrivateKey({
       key: Buffer.concat([
         Buffer.from("302e020100300506032b657004220420", "hex"),
@@ -275,11 +284,18 @@ export function loadSigningKey(text: string): KeyObject {
       format: "der",
       type: "pkcs8",
     });
-
-    const publicJwk = createPublicKey(key).export({ format: "jwk" });
-    if (!Buffer.from(publicJwk.x ?? "", "base64url").equals(raw.subarray(32))) {
-      throw new Error("Private key public half does not match its seed");
-    }
+  } else if (/^[A-Za-z0-9+/=]{44}$/.test(clean)) {
+    const raw = Buffer.from(clean, "base64");
+    key = createPrivateKey({
+      key: Buffer.concat([
+        Buffer.from("302e020100300506032b657004220420", "hex"),
+        raw,
+      ]),
+      format: "der",
+      type: "pkcs8",
+    });
+  } else {
+    throw new Error("Invalid Ed25519 private key format. Expected 64 hex chars, 128 hex chars, Base64, or PKCS#8 PEM.");
   }
 
   if (key.asymmetricKeyType !== "ed25519") {
@@ -650,8 +666,6 @@ export class ExnessBrokerAdapter {
   private isSimulationMode = false;
   private isCent = false;
 
-  // Simulation state for sandbox / demo fallback
-  private simBalance = 10898.64;
   private simPositions: ExnessPosition[] = [];
   private simOrders: ExnessOrder[] = [];
   private simDeals: ExnessDeal[] = [];
@@ -824,23 +838,8 @@ export class ExnessBrokerAdapter {
    * Fetches account details and balances.
    */
   public async getAccount(): Promise<ExnessAccount> {
-    if (this.isSimulationMode) {
-      const usedMargin = this.simPositions.reduce((acc, p) => acc + (p.volume * 1000), 0);
-      return {
-        accountId: this.config.accountId || "11001126925",
-        currency: "USD",
-        leverage: "1:2000",
-        accountName: this.config.isDemo ? "Standard Demo (Simulated)" : "Standard",
-        balance: this.simBalance,
-        equity: this.simBalance + this.simPositions.reduce((acc, p) => acc + (p.upl || 0), 0),
-        usedMargin,
-        freeMargin: this.simBalance - usedMargin,
-        tradeMode: "trading_enabled",
-        marginCallLevel: "60",
-        stopoutLevel: "0",
-        isDemo: Boolean(this.config.isDemo),
-        isSimulated: true,
-      };
+    if (!this.config.apiKey || !this.config.accountId || !this.privateKeyObj) {
+      throw new Error("Exness credentials are incomplete or invalid. Please check your API Key, Private Key, and Account ID.");
     }
 
     const accessPoint = await this.resolveAccessPoint();
@@ -942,19 +941,8 @@ export class ExnessBrokerAdapter {
     positions: ExnessPosition[];
     orders: ExnessOrder[];
   }> {
-    if (this.isSimulationMode) {
-      const usedMargin = this.simPositions.reduce((acc, p) => acc + (p.volume * 1000), 0);
-      const uplTotal = this.simPositions.reduce((acc, p) => acc + (p.upl || 0), 0);
-      return {
-        accountState: {
-          balance: this.simBalance,
-          equity: this.simBalance + uplTotal,
-          usedMargin,
-          freeMargin: this.simBalance - usedMargin,
-        },
-        positions: [...this.simPositions],
-        orders: [...this.simOrders],
-      };
+    if (!this.config.apiKey || !this.config.accountId || !this.privateKeyObj) {
+      throw new Error("Exness credentials are incomplete or invalid. Please check your API Key, Private Key, and Account ID.");
     }
 
     const accessPoint = await this.resolveAccessPoint();
