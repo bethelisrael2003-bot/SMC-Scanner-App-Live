@@ -39,8 +39,8 @@ export interface SettingsDashboardProps {
 }
 
 export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
-  brokerAccount = "#322839360067416350",
-  brokerBalance = 10722.1,
+  brokerAccount = "#11001126925",
+  brokerBalance = 898.96,
   autoTradingEnabled = true,
   onToggleAutoTrading,
   spreadArmorPairs,

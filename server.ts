@@ -9918,6 +9918,7 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       tradingMode: activeTradingConfig.tradingMode,
       isDemo: activeTradingConfig.isDemo,
       accountType: activeTradingConfig.accountType,
+      accountId: exnAccount?.accountId || process.env.EXN_ACCOUNT_ID || "11001126925",
       balance,
       equity,
       startingDeposit,

@@ -787,7 +787,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
         {/* ========================================================== */}
         <div className={activeTab === "settings" && viewStack.length === 0 ? "space-y-4" : "hidden"}>
           <SettingsDashboard
-            brokerAccount="#322839360067416350"
+            brokerAccount={capitalStatus?.accountId ? `#${capitalStatus.accountId}` : "#11001126925"}
             brokerBalance={liveBalance}
             autoTradingEnabled={capitalStatus?.autoTradingEnabled ?? true}
             onToggleAutoTrading={toggleAutoTrading}
