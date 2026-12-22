@@ -510,6 +510,8 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
   const liveBalance = capitalStatus?.balance ?? 1200.00;
   const liveEquity = capitalStatus?.equity ?? liveBalance;
   const liveFloatingPnl = capitalStatus?.profitLoss ?? Number((liveEquity - liveBalance).toFixed(2));
+  const balanceDelta = Number((liveBalance - brokerBaselineDeposit).toFixed(2));
+  const equityDelta = Number((liveEquity - brokerBaselineDeposit).toFixed(2));
 
   return (
     <div className="min-h-screen bg-[#080B10] text-zinc-100 flex flex-col font-sans select-none pb-36">
@@ -558,9 +560,9 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
             <span className="font-bold text-white tabular-nums">
               {liveEquity.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} <span className="text-[9px] sm:text-[10px] text-zinc-400 font-normal">USC</span>
             </span>
-            <span className={`text-[9px] sm:text-[10px] font-semibold tabular-nums ${liveFloatingPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-              ({liveFloatingPnl >= 0 ? `+${liveFloatingPnl.toFixed(1)}` : `${liveFloatingPnl.toFixed(1)}`}
-              <span className="hidden sm:inline"> USC · ${(liveFloatingPnl / 100).toFixed(2)}</span>)
+            <span className={`text-[10px] sm:text-[11px] font-bold tabular-nums ml-0.5 ${equityDelta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+              ({equityDelta >= 0 ? `+${equityDelta.toFixed(1)}` : `-${Math.abs(equityDelta).toFixed(1)}`}
+              <span className="hidden sm:inline text-[9px] font-medium opacity-90"> USC · {equityDelta >= 0 ? `+$${(equityDelta / 100).toFixed(2)}` : `-$${(Math.abs(equityDelta) / 100).toFixed(2)}`}</span>)
             </span>
           </div>
 
@@ -642,11 +644,16 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <div className="p-2.5 rounded-xl bg-[#111721] border border-[#1A222F] space-y-1">
                 <span className="text-[10px] text-zinc-500 uppercase block font-bold">Account Cash Balance</span>
-                <span className="font-bold text-white text-sm block tabular-nums">
-                  {formatUSD(liveBalance)}
-                </span>
+                <div className="flex items-baseline gap-1.5 flex-wrap">
+                  <span className="font-bold text-white text-sm block tabular-nums">
+                    {formatUSD(liveBalance)}
+                  </span>
+                  <span className={`text-xs font-bold tabular-nums ${balanceDelta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                    {balanceDelta >= 0 ? `+${formatUSD(balanceDelta)}` : `-${formatUSD(Math.abs(balanceDelta))}`}
+                  </span>
+                </div>
                 <span className="text-[10px] text-zinc-500 block truncate">
-                  Authoritative Broker Equity
+                  {balanceDelta >= 0 ? `+$${(balanceDelta / 100).toFixed(2)} Net Gain` : `-$${(Math.abs(balanceDelta) / 100).toFixed(2)} Drawdown`} (Base: {formatUSD(brokerBaselineDeposit)})
                 </span>
               </div>
 
