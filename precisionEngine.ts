@@ -743,12 +743,12 @@ export function runPrecisionSequence(
   // and enforce directional coherence. Prevents sub-pip stop artifacts that
   // caused division-by-near-zero R values (e.g. +650R on Gold).
   let sl: number | null = null;
-  const minStop = 0.3 * atr1h;
+  const minStop = 0.65 * atr1h;
 
   if (direction && bestZone && lastPrice > 0) {
     if (direction === "BUY") {
       const sweepLow = sweep ? sweep.level : Infinity;
-      let rawStop = Math.min(bestZone.low, sweepLow) - 0.15 * atr1h;
+      let rawStop = Math.min(bestZone.low, sweepLow) - 0.40 * atr1h;
       // Floor at minStop below entry if stop is too tight or on wrong side
       if (lastPrice - rawStop < minStop) {
         rawStop = lastPrice - minStop;
@@ -756,7 +756,7 @@ export function runPrecisionSequence(
       sl = Number(rawStop.toFixed(5));
     } else {
       const sweepHigh = sweep ? sweep.level : -Infinity;
-      let rawStop = Math.max(bestZone.high, sweepHigh) + 0.15 * atr1h;
+      let rawStop = Math.max(bestZone.high, sweepHigh) + 0.40 * atr1h;
       // Floor at minStop above entry if stop is too tight or on wrong side
       if (rawStop - lastPrice < minStop) {
         rawStop = lastPrice + minStop;

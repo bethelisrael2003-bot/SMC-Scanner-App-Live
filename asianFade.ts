@@ -263,9 +263,13 @@ export function evaluateAsianFade(
 
   if (direction === "BUY") {
     const entry = roundToPairTick(pair, bar.close);
-    const buf = 0.05 * atr;
+    const minStopBuffer = pair.includes("JPY") ? 0.280 : (pair.includes("XAG") ? 0.50 : (pair.includes("XAU") ? 15.00 : 0.00160));
+    const buf = Math.max(0.35 * atr, minStopBuffer * 0.70);
     const sl = roundToPairTick(pair, bar.low - buf);
-    const risk = roundToPairTick(pair, entry - sl);
+    let risk = roundToPairTick(pair, entry - sl);
+    if (risk < minStopBuffer) {
+      risk = minStopBuffer;
+    }
     const tp1 = roundToPairTick(pair, mid);
     const tp2 = roundToPairTick(pair, asianLo + rr2Mult * asianRange);
 
@@ -296,9 +300,13 @@ export function evaluateAsianFade(
     }
   } else if (direction === "SELL") {
     const entry = roundToPairTick(pair, bar.close);
-    const buf = 0.05 * atr;
+    const minStopBuffer = pair.includes("JPY") ? 0.280 : (pair.includes("XAG") ? 0.50 : (pair.includes("XAU") ? 15.00 : 0.00160));
+    const buf = Math.max(0.35 * atr, minStopBuffer * 0.70);
     const sl = roundToPairTick(pair, bar.high + buf);
-    const risk = roundToPairTick(pair, sl - entry);
+    let risk = roundToPairTick(pair, sl - entry);
+    if (risk < minStopBuffer) {
+      risk = minStopBuffer;
+    }
     const tp1 = roundToPairTick(pair, mid);
     const tp2 = roundToPairTick(pair, asianHi - rr2Mult * asianRange);
 

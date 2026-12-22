@@ -5624,9 +5624,16 @@ async function runBackgroundCycle() {
                   console.log(`[TWIN ORDERS SYNC] 🛡️ Sibling Ticket 1 (${trade.id}) hit TP1! Moving Ticket 2 (${sib.id}) Stop Loss to Breakeven (${sib.entryPrice})...`);
                   const sibDealRef = sib.dealReference ? String(sib.dealReference) : null;
                   if (sibDealRef) {
+                    const sibPos = exnOpenPositions.find((p: any) => p.positionId === sibDealRef);
+                    const decDigits = sib.pair.includes("JPY") ? 3 : (sib.pair.includes("XAG") || sib.pair.includes("XAU") ? 2 : 5);
+                    const pipMultiplier = sib.pair.includes("JPY") ? 0.01 : (sib.pair.includes("XAG") || sib.pair.includes("XAU") ? 0.01 : 0.0001);
+                    const spreadPadding = sib.direction === "SELL" ? ((live?.spread_pips || 1.8) + 0.5) * pipMultiplier : 0;
+                    const safeBeStop = Number((sib.entryPrice + spreadPadding).toFixed(decDigits));
+
                     exnessAdapter.updatePositionStop({
                       positionId: sibDealRef,
-                      stopLossPrice: sib.entryPrice,
+                      sltpOrderId: sibPos?.sltpOrderId,
+                      stopLossPrice: safeBeStop,
                       takeProfitPrice: sib.tp2 || sib.tp1,
                       instrument: sib.pair
                     }).catch(err => console.warn(`[TWIN ORDERS SYNC] Failed to update sibling stop:`, err.message));
@@ -9342,7 +9349,7 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
     if (resC.passed && resC.setup) setupC = resC.setup;
   } else if (pair === "XAU/USD") {
     gradeAEngine = "Trend Sweep (🌊)";
-    gradeBEngine = "Precision Intraday (📐)";
+    gradeBEngine = "Asian Fade (🎯)";
     gradeCEngine = "Asian Breakout (🚀)";
 
     const resA = evaluateTrendSweep(pair, m15C, h1C, undefined, d1C);

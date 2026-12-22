@@ -729,7 +729,11 @@ export class ExnessBrokerAdapter {
   }
 
   public getInstrumentSymbol(pairOrInstrument: string): string {
-    return APEX_TO_EXNESS_MAP[pairOrInstrument] || pairOrInstrument.replace("/", "");
+    const base = APEX_TO_EXNESS_MAP[pairOrInstrument] || pairOrInstrument.replace("/", "");
+    if (this.isCent && !base.endsWith("c") && EXNESS_INSTRUMENT_SPECS[`${base}c`]) {
+      return `${base}c`;
+    }
+    return base;
   }
 
   public getCredentialsStatus(): {
