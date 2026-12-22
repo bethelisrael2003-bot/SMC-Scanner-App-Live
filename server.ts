@@ -4751,14 +4751,26 @@ const LIVE_ENTERED_TRADES: VirtualTrade[] = [];
 const TRADES_FILE_PATH = path.join(process.cwd(), "trades.json");
 
 function loadTrades(): VirtualTrade[] {
-  if (tradesMemory.length === 0 && fs.existsSync(TRADES_FILE_PATH)) {
+  let fileTrades: VirtualTrade[] = [];
+  if (fs.existsSync(TRADES_FILE_PATH)) {
     try {
       const fileData = fs.readFileSync(TRADES_FILE_PATH, "utf-8");
       const parsed = JSON.parse(fileData);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        tradesMemory = parsed;
+        fileTrades = parsed;
       }
     } catch {}
+  }
+
+  if (tradesMemory.length === 0) {
+    tradesMemory = fileTrades;
+  } else if (fileTrades.length > 0) {
+    for (const ft of fileTrades) {
+      const exists = tradesMemory.some((mt: any) => mt.id === ft.id || (mt.dealReference && mt.dealReference === ft.dealReference));
+      if (!exists) {
+        tradesMemory.push(ft);
+      }
+    }
   }
   
   // Deduplicate trades by dealReference or exact pair + timestamp proximity
