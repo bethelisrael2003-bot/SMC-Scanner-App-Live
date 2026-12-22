@@ -1066,11 +1066,31 @@ export class ExnessBrokerAdapter {
       pathWithQuery,
     });
 
-    const res = await fetch(`${accessPoint}${pathWithQuery}`, {
+    let res = await fetch(`${accessPoint}${pathWithQuery}`, {
       method: "GET",
       headers,
       signal: AbortSignal.timeout(15000),
     });
+
+    // Market data candle feeds on Exness often use standard symbols (e.g. EURUSD) rather than Cent symbols (EURUSDc)
+    if (!res.ok && cleanInstrument.endsWith("c")) {
+      const baseInstrument = cleanInstrument.replace(/c$/i, "");
+      const basePathWithQuery = `/v1/market-data/accounts/${this.config.accountId}/candles?instrument=${baseInstrument}&timeframe=${exnTimeframe}&from=${encodeURIComponent(nowIso)}&count=${-Math.abs(count)}&price_type=bid`;
+      const baseHeaders = generateSignedHeaders({
+        apiKey: this.config.apiKey,
+        privateKey: this.privateKeyObj!,
+        method: "GET",
+        pathWithQuery: basePathWithQuery,
+      });
+      const baseRes = await fetch(`${accessPoint}${basePathWithQuery}`, {
+        method: "GET",
+        headers: baseHeaders,
+        signal: AbortSignal.timeout(15000),
+      });
+      if (baseRes.ok) {
+        res = baseRes;
+      }
+    }
 
     if (!res.ok) {
       throw new Error(`Exness candle fetch failed for ${pair}: HTTP ${res.status}`);

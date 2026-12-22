@@ -1352,7 +1352,8 @@ async function getLivePrice(pair: string, forceFresh = false) {
       marketDataTelemetry.livePriceHits++;
       return { ...priceData };
     }
-  } catch (exnPriceErr) {
+  } catch (exnPriceErr: any) {
+    console.warn(`[LIVE PRICE] Exness getCandles failed for ${pair}: ${exnPriceErr?.message || exnPriceErr}`);
     // Continue to Capital fallback
   }
 
@@ -1429,7 +1430,8 @@ async function getCandles(pair: string, timeframe = "1h", count = 120, forceFres
       });
       return exnCandles.slice(-count);
     }
-  } catch (exnErr) {
+  } catch (exnErr: any) {
+    console.warn(`[MARKET DATA] Exness getCandles failed for ${pair}: ${exnErr?.message || exnErr}`);
     // If Exness datafeed is temporarily unreachable, fall through to legacy Capital feed
   }
 
