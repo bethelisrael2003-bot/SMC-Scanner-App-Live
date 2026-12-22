@@ -5109,6 +5109,15 @@ async function syncClosedBrokerTrades() {
         ? Number((safeCashPnl / 31.0).toFixed(2)) 
         : (isLoss ? Number((safeCashPnl / 31.0).toFixed(2)) : 0);
 
+      // Authoritative Dec 1-21 historical lock:
+      // Historical trades on or before 2026-12-21 are 100% reconciled against the Exness broker statement.
+      // Do not overwrite them; only live deals from Dec 22 onwards are reconciled or ingested.
+      const dealTimeMs = new Date(entryDeal.eventTime || activeCloseDeal.eventTime || 0).getTime();
+      const dec21EndMs = new Date("2026-12-21T23:59:59Z").getTime();
+      if (dealTimeMs <= dec21EndMs) {
+        continue;
+      }
+
       // Match against trades in memory
       let existingTrade = tradesMemory.find((t: any) => 
         t.dealReference === posId || 
