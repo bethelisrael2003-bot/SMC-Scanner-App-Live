@@ -3048,44 +3048,45 @@ async function analyzePair(pair: string, bypassCache = false): Promise<any> {
     }
 
 
-  const slDist = Math.abs(entry - sl);
-  const rr = slDist !== 0 ? Math.abs(tp1 - entry) / slDist : 0;
-  const slAtr = hAtr !== 0 ? slDist / hAtr : 0;
+  if (sl > 0) {
+    const slDist = Math.abs(entry - sl);
+    const rr = slDist !== 0 ? Math.abs(tp1 - entry) / slDist : 0;
+    const slAtr = hAtr !== 0 ? slDist / hAtr : 0;
 
-  result.plan = {
-    entry: Number(entry.toFixed(5)),
-    sl: Number(sl.toFixed(5)),
-    tp1: Number(tp1.toFixed(5)),
-    tp2: Number(tp2.toFixed(5)),
-    tp3: Number(tp3.toFixed(5)),
-    rr: Number(rr.toFixed(2)),
-    sl_atr: Number(slAtr.toFixed(2)),
-  };
+    result.plan = {
+      entry: Number(entry.toFixed(5)),
+      sl: Number(sl.toFixed(5)),
+      tp1: Number(tp1.toFixed(5)),
+      tp2: Number(tp2.toFixed(5)),
+      tp3: Number(tp3.toFixed(5)),
+      rr: Number(rr.toFixed(2)),
+      sl_atr: Number(slAtr.toFixed(2)),
+    };
 
-  if (setupType === "Aggressive") {
-    // RR FLOAT-DUST FIX (2026-09-17): TP1 is rounded to 5dp, so the raw
-    // division can yield 1.4999998 for a plan whose published rr is 1.50.
-    // The raw comparison blocked ~40-45% of MPR fires (live funnel 614/1381;
-    // replay: 27/68 raw vs 7/68 with this fix). Compare at the published
-    // precision — identical to the replay's proven semantics.
-    if (Number(rr.toFixed(2)) < 1.5) {
-      track("blocked", "rr");
-      result.checks.push(`[X] RR 1:${rr.toFixed(1)} < 1:1.5 minimum (Aggressive)`);
-      isFailedSetup = true;
+    if (setupType === "Aggressive") {
+      // RR FLOAT-DUST FIX (2026-09-17): TP1 is rounded to 5dp, so the raw
+      // division can yield 1.4999998 for a plan whose published rr is 1.50.
+      if (Number(rr.toFixed(2)) < 1.5) {
+        track("blocked", "rr");
+        result.checks.push(`[X] RR 1:${rr.toFixed(1)} < 1:1.5 minimum (Aggressive)`);
+        isFailedSetup = true;
+      } else {
+        result.checks.push(`[OK] RR 1:${rr.toFixed(1)} (Aggressive)`);
+      }
     } else {
-      result.checks.push(`[OK] RR 1:${rr.toFixed(1)} (Aggressive)`);
+      if (Number(rr.toFixed(2)) < 2.0) {
+        result.checks.push(`[X] RR 1:${rr.toFixed(1)} < 1:2 minimum required`);
+        isFailedSetup = true;
+      } else {
+        result.checks.push(`[OK] RR 1:${rr.toFixed(1)}`);
+      }
+    }
+
+    if (slAtr > 2.0) {
+      result.checks.push(`[!] SL is wide (${slAtr.toFixed(1)}x ATR > 2.0x)`);
     }
   } else {
-    if (Number(rr.toFixed(2)) < 2.0) {
-      result.checks.push(`[X] RR 1:${rr.toFixed(1)} < 1:2 minimum required`);
-      isFailedSetup = true;
-    } else {
-      result.checks.push(`[OK] RR 1:${rr.toFixed(1)}`);
-    }
-  }
-
-  if (slAtr > 2.0) {
-    result.checks.push(`[!] SL is wide (${slAtr.toFixed(1)}x ATR > 2.0x)`);
+    result.plan = null;
   }
 
   if (!isFailedSetup) {
