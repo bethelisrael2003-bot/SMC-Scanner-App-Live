@@ -1055,9 +1055,11 @@ export class ExnessBrokerAdapter {
     }
 
     const accessPoint = await this.resolveAccessPoint();
-    // Exness endpoint: GET /v1/market-data/accounts/{account_id}/candles?instrument=EURUSD&timeframe=H1&from=...&count=120
+    // Exness endpoint: GET /v1/market-data/accounts/{account_id}/candles?instrument=EURUSD&timeframe=H1&from=...&count=-120
+    // Note: Exness API hard-caps candle requests to a maximum count of 200. Values > 200 return HTTP 400 Bad Request.
+    const safeCount = Math.min(Math.max(Math.abs(count), 1), 200);
     const nowIso = new Date().toISOString();
-    const pathWithQuery = `/v1/market-data/accounts/${this.config.accountId}/candles?instrument=${cleanInstrument}&timeframe=${exnTimeframe}&from=${encodeURIComponent(nowIso)}&count=${-Math.abs(count)}&price_type=bid`;
+    const pathWithQuery = `/v1/market-data/accounts/${this.config.accountId}/candles?instrument=${cleanInstrument}&timeframe=${exnTimeframe}&from=${encodeURIComponent(nowIso)}&count=${-safeCount}&price_type=bid`;
 
     const headers = generateSignedHeaders({
       apiKey: this.config.apiKey,
@@ -1075,7 +1077,7 @@ export class ExnessBrokerAdapter {
     // Market data candle feeds on Exness often use standard symbols (e.g. EURUSD) rather than Cent symbols (EURUSDc)
     if (!res.ok && cleanInstrument.endsWith("c")) {
       const baseInstrument = cleanInstrument.replace(/c$/i, "");
-      const basePathWithQuery = `/v1/market-data/accounts/${this.config.accountId}/candles?instrument=${baseInstrument}&timeframe=${exnTimeframe}&from=${encodeURIComponent(nowIso)}&count=${-Math.abs(count)}&price_type=bid`;
+      const basePathWithQuery = `/v1/market-data/accounts/${this.config.accountId}/candles?instrument=${baseInstrument}&timeframe=${exnTimeframe}&from=${encodeURIComponent(nowIso)}&count=${-safeCount}&price_type=bid`;
       const baseHeaders = generateSignedHeaders({
         apiKey: this.config.apiKey,
         privateKey: this.privateKeyObj!,

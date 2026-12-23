@@ -1423,7 +1423,8 @@ async function getCandles(pair: string, timeframe = "1h", count = 120, forceFres
 
   // 1. Primary Exness Market Data Feed (Direct Trading API with native M5 and M30 support)
   try {
-    const exnCandles = await exnessAdapter.getCandles(pair, timeframe, Math.max(count, 120));
+    const safeExnCount = Math.min(Math.max(count, 120), 200);
+    const exnCandles = await exnessAdapter.getCandles(pair, timeframe, safeExnCount);
     if (exnCandles && exnCandles.length > 0) {
       candleCache.set(cacheKey, {
         candles: exnCandles,
@@ -2023,7 +2024,7 @@ async function analyzePair(pair: string, bypassCache = false): Promise<any> {
     getCandles(pair, "1week", 30),
     getCandles(pair, "1day", 100),
     getCandles(pair, "4h", 120),
-    getCandles(pair, "1h", 250),
+    getCandles(pair, "1h", 120),
     getCandles(pair, "15min", 120),
   ]);
 
@@ -4142,8 +4143,8 @@ async function analyzeAsianFadePair(pair: string): Promise<any> {
   try {
     if (!ASIAN_FADE_PAIRS.includes(pair)) return null;
     const m15 = await getCandles(pair, "15min", 120);
-    const h1 = await getCandles(pair, "1h", 250);
-    if (!m15 || !h1 || m15.length < 50 || h1.length < 200) return null;
+    const h1 = await getCandles(pair, "1h", 120);
+    if (!m15 || !h1 || m15.length < 50 || h1.length < 50) return null;
 
     const toCandle = (c: any) => ({ open: c.o, high: c.h, low: c.l, close: c.c, time: c.t });
     const m15C = m15.map(toCandle).slice(0, -1); // closed candles only
