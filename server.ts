@@ -9193,10 +9193,9 @@ app.get("/api/daily-briefing", async (req, res) => {
     const pairBriefings = await Promise.all(
       pairs.map(async (pair) => {
         const livePrice = await getLivePrice(pair);
-        const [m15, h1] = await Promise.all([
-          getCandles(pair, "15min", 30),
-          getCandles(pair, "1h", 25),
-        ]);
+        const m15 = await getCandles(pair, "15min", 30);
+        await new Promise(r => setTimeout(r, 30));
+        const h1 = await getCandles(pair, "1h", 25);
 
         if (!m15 || !h1 || m15.length < 15 || h1.length < 15) {
           return { pair, livePrice: { bid: 0, ask: 0, spread_pips: 0 }, status: "INSUFFICIENT_DATA" };
@@ -9252,11 +9251,11 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
   const pipVal = getPipValuePer001Lot(pair);
   const toCandle = (c: any) => ({ open: c.o, high: c.h, low: c.l, close: c.c, time: c.t });
 
-  const [m15, h1, d1] = await Promise.all([
-    getCandles(pair, "15min", 120),
-    getCandles(pair, "1h", 120),
-    getCandles(pair, "1day", 50),
-  ]);
+  const m15 = await getCandles(pair, "15min", 120);
+  await new Promise(r => setTimeout(r, 40));
+  const h1 = await getCandles(pair, "1h", 120);
+  await new Promise(r => setTimeout(r, 40));
+  const d1 = await getCandles(pair, "1day", 50);
 
   if (!m15 || !h1 || m15.length < 35 || h1.length < 25) {
     return {
