@@ -1074,6 +1074,16 @@ export class ExnessBrokerAdapter {
       signal: AbortSignal.timeout(15000),
     });
 
+    // Auto-retry on rate limit (HTTP 429)
+    if (res.status === 429) {
+      await new Promise(r => setTimeout(r, 150));
+      res = await fetch(`${accessPoint}${pathWithQuery}`, {
+        method: "GET",
+        headers,
+        signal: AbortSignal.timeout(15000),
+      });
+    }
+
     // Market data candle feeds on Exness often use standard symbols (e.g. EURUSD) rather than Cent symbols (EURUSDc)
     if (!res.ok && cleanInstrument.endsWith("c")) {
       const baseInstrument = cleanInstrument.replace(/c$/i, "");
@@ -1084,11 +1094,19 @@ export class ExnessBrokerAdapter {
         method: "GET",
         pathWithQuery: basePathWithQuery,
       });
-      const baseRes = await fetch(`${accessPoint}${basePathWithQuery}`, {
+      let baseRes = await fetch(`${accessPoint}${basePathWithQuery}`, {
         method: "GET",
         headers: baseHeaders,
         signal: AbortSignal.timeout(15000),
       });
+      if (baseRes.status === 429) {
+        await new Promise(r => setTimeout(r, 150));
+        baseRes = await fetch(`${accessPoint}${basePathWithQuery}`, {
+          method: "GET",
+          headers: baseHeaders,
+          signal: AbortSignal.timeout(15000),
+        });
+      }
       if (baseRes.ok) {
         res = baseRes;
       }

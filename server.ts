@@ -2020,13 +2020,15 @@ async function analyzePair(pair: string, bypassCache = false): Promise<any> {
     plan: null,
   };
 
-  const [weekly, daily, h4, h1, m15] = await Promise.all([
-    getCandles(pair, "1week", 30),
-    getCandles(pair, "1day", 100),
-    getCandles(pair, "4h", 120),
-    getCandles(pair, "1h", 120),
-    getCandles(pair, "15min", 120),
-  ]);
+  const weekly = await getCandles(pair, "1week", 30);
+  await new Promise(r => setTimeout(r, 40));
+  const daily = await getCandles(pair, "1day", 100);
+  await new Promise(r => setTimeout(r, 40));
+  const h4 = await getCandles(pair, "4h", 120);
+  await new Promise(r => setTimeout(r, 40));
+  const h1 = await getCandles(pair, "1h", 120);
+  await new Promise(r => setTimeout(r, 40));
+  const m15 = await getCandles(pair, "15min", 120);
 
   if (!h1 || h1.length < 20) {
     track("blocked", "insufficientData");
