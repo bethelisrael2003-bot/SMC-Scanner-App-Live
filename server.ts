@@ -3432,13 +3432,14 @@ function saveClassicSignals(signals: ClassicSignal[]) {
 /** Complete classic setup analysis for one pair (confluence + trigger + plan). */
 async function analyzeClassicPair(pair: string): Promise<any> {
   try {
-     const [h4, h1, m15, d1, live] = await Promise.all([
-      getCandles(pair, "4h", 120),
-      getCandles(pair, "1h", 120),
-      getCandles(pair, "15min", 120),
-      getCandles(pair, "1day", 100),
-      getLivePrice(pair),
-    ]);
+     const h4 = await getCandles(pair, "4h", 120);
+     await new Promise(r => setTimeout(r, 35));
+     const h1 = await getCandles(pair, "1h", 120);
+     await new Promise(r => setTimeout(r, 35));
+     const m15 = await getCandles(pair, "15min", 120);
+     await new Promise(r => setTimeout(r, 35));
+     const d1 = await getCandles(pair, "1day", 100);
+     const live = await getLivePrice(pair);
 
     if (!h4 || !h1 || !m15 || h4.length < 30 || h1.length < 30 || m15.length < 30) {
       return null;
@@ -3653,8 +3654,11 @@ function saveInstitutionalTrades(trades: InstitutionalTrade[]) {
 async function analyzeInstitutionalPair(pair: string): Promise<any> {
   try {
     const h4 = await getCandles(pair, "4h", 120);
+    await new Promise(r => setTimeout(r, 35));
     const h1 = await getCandles(pair, "1h", 120);
+    await new Promise(r => setTimeout(r, 35));
     const m15 = await getCandles(pair, "15min", 120);
+    await new Promise(r => setTimeout(r, 35));
     const d1 = await getCandles(pair, "1day", 100);
     const live = await getLivePrice(pair);
 
@@ -3884,6 +3888,7 @@ async function analyzeAsianPair(pair: string): Promise<any> {
   try {
     if (!ASIAN_ELIGIBLE_PAIRS.includes(pair)) return null;
     const m15 = await getCandles(pair, "15min", 120);
+    await new Promise(r => setTimeout(r, 35));
     const h1 = await getCandles(pair, "1h", 120);
     if (!m15 || !h1 || m15.length < 32 || h1.length < 20) return null;
 
@@ -4012,7 +4017,9 @@ async function analyzeTrendSweepPair(pair: string): Promise<any> {
   try {
     if (!TREND_SWEEP_PAIRS.includes(pair)) return null;
     const m15 = await getCandles(pair, "15min", 120);
+    await new Promise(r => setTimeout(r, 35));
     const h1 = await getCandles(pair, "1h", 120);
+    await new Promise(r => setTimeout(r, 35));
     const d1 = await getCandles(pair, "1day", 50);
     if (!m15 || !h1 || m15.length < 35 || h1.length < 25) return null;
 
@@ -4146,6 +4153,7 @@ async function analyzeAsianFadePair(pair: string): Promise<any> {
   try {
     if (!ASIAN_FADE_PAIRS.includes(pair)) return null;
     const m15 = await getCandles(pair, "15min", 120);
+    await new Promise(r => setTimeout(r, 35));
     const h1 = await getCandles(pair, "1h", 120);
     if (!m15 || !h1 || m15.length < 50 || h1.length < 50) return null;
 
@@ -4287,11 +4295,11 @@ async function analyzeAggressivePair(pair: string): Promise<any> {
   try {
     if (!AGGRESSIVE_PAIRS.includes(pair)) return null;
 
-    const [m15, h1, h4] = await Promise.all([
-      getCandles(pair, "15min", 120),
-      getCandles(pair, "1h", 120),
-      getCandles(pair, "4h", 50),
-    ]);
+    const m15 = await getCandles(pair, "15min", 120);
+    await new Promise(r => setTimeout(r, 35));
+    const h1 = await getCandles(pair, "1h", 120);
+    await new Promise(r => setTimeout(r, 35));
+    const h4 = await getCandles(pair, "4h", 50);
 
     if (!m15 || m15.length < 25 || !h1 || h1.length < 20) return null;
 
