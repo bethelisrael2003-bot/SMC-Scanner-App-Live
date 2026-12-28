@@ -53,6 +53,7 @@ import {
 import { runRealExnessDemoTest } from "./test_live_exness_demo";
 import { tradeEventLogger } from "./tradeEventLogger";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
+import { evaluateKronosTrajectory } from "./kronosEngine";
 
 dotenv.config();
 
@@ -1932,6 +1933,13 @@ function checkSessionStatus() {
   // Lagos is GMT+1
   const lagosOffset = 1;
   const currentGmtStr = now.toISOString().substring(11, 16) + " UTC";
+
+  // Global Bank Holidays (Christmas & New Year market closures)
+  const month = now.getUTCMonth(); // 0 = Jan, 11 = Dec
+  const dayOfMonth = now.getUTCDate();
+  if ((month === 11 && (dayOfMonth === 25 || dayOfMonth === 26)) || (month === 0 && dayOfMonth === 1)) {
+    return { session: "HOLIDAY", message: "Global Exchange Holiday (Market Closed) - Trading Offline", canTrade: false, mondayReduced: false, currentGmt: currentGmtStr };
+  }
 
   if (dow === 6) {
     return { session: "WEEKEND", message: "Saturday - market closed", canTrade: false, mondayReduced: false, currentGmt: currentGmtStr };
@@ -8987,6 +8995,48 @@ app.get("/api/trendsweep/:pair", async (req, res) => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════
+// KRONOS FOUNDATION QUANT ENGINE (AAAI 2026 AI Trajectory Validator)
+// ═══════════════════════════════════════════════════════════════════════
+app.get("/api/kronos/:pair", async (req, res) => {
+  try {
+    const pair = decodeURIComponent(req.params.pair);
+    const m15 = await getCandles(pair, "15min", 100);
+    if (!m15 || m15.length < 30) {
+      return res.status(404).json({ error: `Insufficient M15 candle history for ${pair}` });
+    }
+    const toCandle = (c: any) => ({ open: c.o, high: c.h, low: c.l, close: c.c, time: c.t });
+    const candles = m15.map(toCandle).slice(0, -1);
+    const pSize = getPipSize(pair);
+
+    const trajectory = evaluateKronosTrajectory(pair, candles, pSize, 40);
+    if (!trajectory) {
+      return res.status(500).json({ error: `Failed to compute Kronos trajectory for ${pair}` });
+    }
+
+    const buyValidation = trajectory.alignmentWith("BUY", 16.0, 24.0);
+    const sellValidation = trajectory.alignmentWith("SELL", 16.0, 24.0);
+
+    res.json({
+      pair,
+      timestamp: new Date().toISOString(),
+      evaluatedBars: trajectory.evaluatedBars,
+      macroRegime: trajectory.macroRegime,
+      aiConfidence: trajectory.aiConfidence,
+      directionalVelocityPips: trajectory.directionalVelocityPips,
+      projectedDrift12BarsPips: trajectory.projectedDrift12BarsPips,
+      expectedMaePips: trajectory.expectedMaePips,
+      expectedMfePips: trajectory.expectedMfePips,
+      validation: {
+        buy: buyValidation,
+        sell: sellValidation,
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Kronos analysis failed" });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════
 // ASIAN FADE API ENDPOINTS (separate system)
 // ═══════════════════════════════════════════════════════════════════════
 
@@ -9582,13 +9632,13 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
     reasoning = `STATUS: WAITING FOR DEDICATED SETUP (${totalScore}% Confluence Score). Primary model (${gradeAEngine}) is monitoring for strict structural alignment. No forced trades.`;
   }
 
-  // ── WEEKEND LOCKOUT & NEWS HARD EXECUTION GATES ──────────────────
+  // ── WEEKEND LOCKOUT, HOLIDAY & NEWS HARD EXECUTION GATES ──────────────────
   const weekendStatus = checkSessionStatus();
-  if (weekendStatus.session === "WEEKEND" || weekendStatus.session === "WEEKEND_LOCKOUT") {
+  if (weekendStatus.session === "WEEKEND" || weekendStatus.session === "WEEKEND_LOCKOUT" || weekendStatus.session === "HOLIDAY") {
     confluenceGrade = "WAIT";
     activeSetup = null;
     candidateDir = null;
-    reasoning = `WEEKEND LOCKOUT ACTIVE: ${weekendStatus.message}. System execution locked to protect capital from weekend gaps.`;
+    reasoning = `MARKET CLOSED: ${weekendStatus.message}. System execution locked to protect capital from holiday/weekend gaps.`;
   } else if (confluenceGrade !== "WAIT") {
     const liveNewsCheck = await checkHighImpactNewsProximity(pair, 60, 30);
     if (liveNewsCheck.isNear) {
@@ -9680,12 +9730,20 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
       : "Preserve capital (0% risk). Stand by until an institutional Grade A setup confirms."
   };
 
+  const kronosTrajectory = evaluateKronosTrajectory(pair, m15C, pSize, 40);
+  const kronosValidation = (kronosTrajectory && candidateDir)
+    ? kronosTrajectory.alignmentWith(candidateDir, (slPips || 16.0), 24.0)
+    : null;
+
   const checks = [
     `[${trendPts >= 20 ? "OK" : "INFO"}] Macro H1 Trend: ${h1MacroTrend} (${trendPts}/25 pts)`,
     `[${sweepPts >= 15 ? "OK" : "INFO"}] Liquidity Sweep: ${sweepCandidate ? `${sweepCandidate} Sweep of ${sweptLevel.toFixed(decDigits)}` : "Consolidating"} (${sweepPts}/25 pts)`,
     `[${sessionPts >= 15 ? "OK" : "INFO"}] Session Window: ${sessionName} (${sessionPts}/20 pts)`,
     `[${displacementPts >= 10 ? "OK" : "INFO"}] Rejection Power: ${Math.round(bodyRatio * 100)}% Body (${displacementPts}/15 pts)`,
     `[${riskPts >= 10 ? "OK" : "INFO"}] Spread & Volatility: ${curSpread}p (Max ${spreadMax}p) (${riskPts}/15 pts)`,
+    kronosValidation
+      ? `[${kronosValidation.verdict === "ALIGNED" ? "OK" : kronosValidation.verdict === "OPPOSED" ? "X" : "INFO"}] Kronos AI: ${kronosValidation.reasons[0]}`
+      : `[INFO] Kronos AI: Trajectory Standby`,
     `[SCORE] Total Confluence: ${totalScore}% → ${confluenceGrade}`
   ];
 
@@ -9714,6 +9772,15 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
     checks,
     reasoning,
     aiReasoning,
+    kronos: {
+      regime: kronosTrajectory?.macroRegime || "CHOP",
+      confidence: kronosTrajectory?.aiConfidence || 0,
+      projectedDriftPips: kronosTrajectory?.projectedDrift12BarsPips || 0,
+      expectedMaePips: kronosTrajectory?.expectedMaePips || 0,
+      expectedMfePips: kronosTrajectory?.expectedMfePips || 0,
+      verdict: kronosValidation?.verdict || "NEUTRAL",
+      reasons: kronosValidation?.reasons || [],
+    },
     scoreBreakdown: {
       trend: trendPts,
       sweep: sweepPts,
