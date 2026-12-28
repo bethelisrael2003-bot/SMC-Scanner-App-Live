@@ -21,6 +21,7 @@ import {
   WifiOff,
   Maximize2,
   LineChart,
+  Cpu,
 } from "lucide-react";
 import {
   Card,
@@ -140,6 +141,7 @@ export const InstrumentWorkstationView: React.FC<InstrumentWorkstationProps> = (
   const isArmorLocked = armorItem?.isLocked ?? false;
 
   const breakdown = confluenceRecord?.scoreBreakdown || null;
+  const kronosData = confluenceRecord?.kronos || null;
 
   // Name-based lookup of backend check diagnostics (avoids fragile array indexing)
   const checksList: string[] = confluenceRecord?.checks || [];
@@ -728,6 +730,76 @@ export const InstrumentWorkstationView: React.FC<InstrumentWorkstationProps> = (
         ) : (
           <div className="p-3 rounded-xl bg-[#111721] text-center text-xs text-zinc-500 py-3">
             Confluence scoring breakdown pending active engine scan.
+          </div>
+        )}
+
+        {/* Kronos AI Foundation Trajectory HUD (AAAI 2026 Model) */}
+        {kronosData && (
+          <div className="p-3.5 rounded-xl bg-[#0D121B] border border-cyan-500/20 space-y-2.5">
+            <div className="flex items-center justify-between flex-wrap gap-1.5">
+              <div className="flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-cyan-400" />
+                <span className="text-xs font-bold text-white uppercase tracking-wider">
+                  Kronos AI Foundation Trajectory (AAAI 2026)
+                </span>
+              </div>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                  kronosData.verdict === "ALIGNED"
+                    ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                    : kronosData.verdict === "OPPOSED"
+                    ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                    : "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
+                }`}
+              >
+                {kronosData.verdict === "ALIGNED"
+                  ? "✓ ALIGNED WITH SMC"
+                  : kronosData.verdict === "OPPOSED"
+                  ? "⚠ AI DIVERGENCE (HELD)"
+                  : "NEUTRAL TRAJECTORY"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono">
+              <div className="p-2 rounded-lg bg-[#111721] border border-[#1A222F]">
+                <span className="text-zinc-500 block text-[10px]">Macro Regime</span>
+                <span
+                  className={`font-bold ${
+                    (kronosData.regime || "").includes("BULL")
+                      ? "text-emerald-400"
+                      : (kronosData.regime || "").includes("BEAR")
+                      ? "text-rose-400"
+                      : "text-zinc-300"
+                  }`}
+                >
+                  {(kronosData.regime || "CHOP").replace("_", " ")}
+                </span>
+              </div>
+
+              <div className="p-2 rounded-lg bg-[#111721] border border-[#1A222F]">
+                <span className="text-zinc-500 block text-[10px]">12-Bar Drift</span>
+                <span className="font-bold text-cyan-300">
+                  {kronosData.projectedDriftPips >= 0
+                    ? `+${kronosData.projectedDriftPips}`
+                    : kronosData.projectedDriftPips}{" "}
+                  pips
+                </span>
+              </div>
+
+              <div className="p-2 rounded-lg bg-[#111721] border border-[#1A222F]">
+                <span className="text-zinc-500 block text-[10px]">Max Adverse (MAE)</span>
+                <span className="font-bold text-amber-400">
+                  ±{kronosData.expectedMaePips} pips
+                </span>
+              </div>
+
+              <div className="p-2 rounded-lg bg-[#111721] border border-[#1A222F]">
+                <span className="text-zinc-500 block text-[10px]">AI Confidence</span>
+                <span className="font-bold text-purple-400">
+                  {kronosData.confidence}%
+                </span>
+              </div>
+            </div>
           </div>
         )}
 
