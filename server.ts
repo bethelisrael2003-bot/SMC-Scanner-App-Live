@@ -53,6 +53,7 @@ import {
 import { runRealExnessDemoTest } from "./test_live_exness_demo";
 import { tradeEventLogger } from "./tradeEventLogger";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
+import { planDecWindowBoot, isDecWindowRow, DEC_WINDOW_START_ISO, DEC_WINDOW_END_ISO } from "./decWindowPolicy";
 import { evaluateKronosTrajectory } from "./kronosEngine";
 import { dailyLossBreaker, isEquityPlausible, INTERIM_RISK_CAP_PCT } from "./riskGuards";
 import { BOOT_DEFAULT_ENABLED, canExecuteOrders } from "./autoTradingState";
@@ -4719,15 +4720,20 @@ async function hydrateMemoryFromDatabase() {
       Signal.find().sort({ timestamp: 1 }).lean(),
     ]);
     const dec21EndMs = new Date("2026-12-21T23:59:59Z").getTime();
-    const postDec21MongoTrades = (dbTrades || [])
-      .map((t: any) => ({ ...t, _id: undefined, __v: undefined }))
+    const cleanDbTrades = (dbTrades || []).map((t: any) => ({ ...t, _id: undefined, __v: undefined }));
+    const postDec21MongoTrades = cleanDbTrades
       .filter((t: any) => t.id && !String(t.id).startsWith("vtrade_seed") && INSTITUTIONAL_CORE_PAIRS.includes(t.pair) && new Date(t.timestamp).getTime() > dec21EndMs);
 
-    tradesMemory = [...(AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[]), ...postDec21MongoTrades];
-
-    Trade.deleteMany({ timestamp: { $lte: "2026-12-21T23:59:59Z" } })
-      .then(() => Trade.insertMany(AUTHORITATIVE_EXNESS_TRADES, { ordered: false }))
-      .catch(() => {});
+    // T-1.5 (REV-007 §4): NO MORE BOOT PIN. Dec-window rows from the DB are authoritative
+    // and preserved; the hard-coded seed is inserted ONLY when the DB Dec window is empty.
+    const decPlan = planDecWindowBoot(cleanDbTrades, AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[]);
+    tradesMemory = [...decPlan.decRows, ...postDec21MongoTrades];
+    console.log(`[T-1.5] Dec 1-21 rows supplied by: ${decPlan.source === "db" ? "MongoDB (preserved, seed NOT inserted)" : "seed array (DB window empty -> inserted once)"} — decRows=${decPlan.decRows.length}, postDec21=${postDec21MongoTrades.length}`);
+    if (decPlan.seedInsertNeeded) {
+      Trade.insertMany(decPlan.decRows, { ordered: false })
+        .then(() => console.log(`[T-1.5] Seed inserted into empty Dec window: ${decPlan.decRows.length} rows (no deleteMany)`))
+        .catch((e: any) => console.error("[T-1.5] Seed insert failed:", e?.message || e));
+    }
     signalsMemory = (dbSignals || [])
       .map((s: any) => ({ ...s, _id: undefined, __v: undefined }))
       .filter((s: any) => s.id && INSTITUTIONAL_CORE_PAIRS.includes(s.pair) && new Date(s.timestamp).getTime() >= TODAY_START_MS);
@@ -4898,18 +4904,18 @@ const LIVE_ENTERED_TRADES: VirtualTrade[] = [];
 const TRADES_FILE_PATH = path.join(process.cwd(), "trades.json");
 
 function loadTrades(): VirtualTrade[] {
-  const authoritativeIds = new Set((AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[]).map((t: any) => t.id));
   const dec21EndMs = new Date("2026-12-21T23:59:59Z").getTime();
 
-  // Modern post-Dec 21 live trades only
+  // T-1.5 (REV-007 §4): do NOT re-assert the hard-coded array here. Keep whatever
+  // Dec-window rows are already in tradesMemory (DB-synced or seed, whichever boot
+  // chose) and only re-derive the post-Dec-21 slice. This removes the second pin site.
+  const decRows = tradesMemory.filter((t: any) => isDecWindowRow(t));
   const postDec21Trades = tradesMemory.filter((t: any) => {
-    if (authoritativeIds.has(t.id)) return false;
     const ts = new Date(t.timestamp || 0).getTime();
     return ts > dec21EndMs;
   });
 
-  // Rebuild tradesMemory strictly from the authoritative 83 Exness records + live trades
-  tradesMemory = [...(AUTHORITATIVE_EXNESS_TRADES as VirtualTrade[]), ...postDec21Trades];
+  tradesMemory = [...decRows, ...postDec21Trades];
 
   return tradesMemory;
 }
@@ -8305,8 +8311,27 @@ app.post("/api/admin/cleanup", async (req, res) => {
 
 app.get("/api/broker/raw-deals", async (req, res) => {
   if (!requireAdmin(req, res)) return;
+  // REV-007 (a2): validated from/to/limit so the owner can export the full Dec 1-21 deal
+  // history once. Read-only, admin-gated, <=31-day window, limit <=2000. No secrets in/out.
   try {
-    const raw = await exnessAdapter.getRawDealsPayload(30);
+    const MAX_WINDOW_MS = 31 * 24 * 60 * 60 * 1000;
+    const rawFrom = typeof req.query.from === "string" ? req.query.from : undefined;
+    const rawTo = typeof req.query.to === "string" ? req.query.to : undefined;
+    const fromMs = rawFrom ? new Date(rawFrom).getTime() : NaN;
+    const toMs = rawTo ? new Date(rawTo).getTime() : NaN;
+    let limit = req.query.limit !== undefined ? Number(req.query.limit) : 30;
+    if (!isFinite(limit) || limit < 1) return res.status(400).json({ error: "limit must be a number 1..2000" });
+    limit = Math.min(2000, Math.floor(limit));
+    if (rawFrom || rawTo) {
+      if (!isFinite(fromMs) || !isFinite(toMs)) {
+        return res.status(400).json({ error: "from and to must both be valid ISO-8601 timestamps" });
+      }
+      if (toMs <= fromMs) return res.status(400).json({ error: "to must be after from" });
+      if (toMs - fromMs > MAX_WINDOW_MS) return res.status(400).json({ error: "window exceeds 31 days" });
+      const raw = await exnessAdapter.getRawDealsPayload(limit, new Date(fromMs).toISOString(), new Date(toMs).toISOString());
+      return res.json(raw);
+    }
+    const raw = await exnessAdapter.getRawDealsPayload(limit);
     res.json(raw);
   } catch (err: any) {
     res.status(500).json({ error: err.message });

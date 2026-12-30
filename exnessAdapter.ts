@@ -1602,11 +1602,13 @@ export class ExnessBrokerAdapter {
     });
   }
 
-  public async getRawDealsPayload(limit: number = 20): Promise<any> {
+  public async getRawDealsPayload(limit: number = 20, from?: string, to?: string): Promise<any> {
     if (this.isSimulationMode) return { simulation: true };
     const accessPoint = await this.resolveAccessPoint();
-    const defaultFrom = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const pathWithQuery = `/v1/history/accounts/${this.config.accountId}/deals?from=${encodeURIComponent(defaultFrom)}&limit=${limit}`;
+    const fromStr = from || new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const queryParts = [`from=${encodeURIComponent(fromStr)}`, `limit=${limit}`];
+    if (to) queryParts.push(`to=${encodeURIComponent(to)}`);
+    const pathWithQuery = `/v1/history/accounts/${this.config.accountId}/deals?${queryParts.join("&")}`;
     const headers = generateSignedHeaders({
       apiKey: this.config.apiKey,
       privateKey: this.privateKeyObj!,

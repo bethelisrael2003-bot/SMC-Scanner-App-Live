@@ -17,6 +17,7 @@ import {
 } from "./riskGuards";
 import { canExecuteOrders, BOOT_DEFAULT_ENABLED } from "./autoTradingState";
 import { evaluateExnessRisk } from "./exnessAdapter";
+import { planDecWindowBoot, isDecWindowRow } from "./decWindowPolicy";
 import { resolveAutoTradingState, formatBootLog } from "./autoTradingState";
 
 let passed = 0, failed = 0;
@@ -168,6 +169,32 @@ console.log("=== T-1.1 safety patch tests ===");
   check("10b L,W => not frozen (1 loss, 0 consecutive, -1R)", r2.frozen === false && r2.lossCount === 1);
   const r3 = dailyLossBreaker([]);
   check("10c empty day => not frozen, lossCount 0", r3.frozen === false && r3.lossCount === 0);
+}
+
+// ── 11. T-1.5 (REV-007 §4): boot-pin fix — seed-if-empty only, DB rows preserved ──
+{
+  const seed = [
+    { id: "vtrade_exn_810001", timestamp: "2026-12-01T08:07:00.000Z", dollarPnl: -31.6 },
+    { id: "vtrade_exn_810002", timestamp: "2026-12-21T10:41:00.000Z", dollarPnl: -26.7 },
+  ];
+  // 11a: DB pre-populated with Dec rows (different content, e.g. broker-synced) => preserved byte-for-byte, seed NOT inserted
+  const dbDec = [
+    { id: "vtrade_exn_broker_756779", timestamp: "2026-12-01T07:30:02.936Z", dollarPnl: -31.6, brokerSynced: true },
+    { id: "vtrade_exn_broker_757929", timestamp: "2026-12-01T10:15:57.138Z", dollarPnl: 61.29, brokerSynced: true },
+  ];
+  const plan1 = planDecWindowBoot([...dbDec, { id: "vtrade_exn_999", timestamp: "2026-12-29T10:00:00.000Z" }], seed);
+  check("11a DB Dec rows preserved, seed NOT inserted", plan1.source === "db" && plan1.seedInsertNeeded === false && JSON.stringify(plan1.decRows) === JSON.stringify(dbDec));
+  // 11b: empty DB Dec window => seed inserted once
+  const plan2 = planDecWindowBoot([{ id: "vtrade_exn_999", timestamp: "2026-12-29T10:00:00.000Z" }], seed);
+  check("11b empty DB window => seed chosen, insert needed", plan2.source === "seed" && plan2.seedInsertNeeded === true && plan2.decRows.length === 2);
+  // 11c: second boot after seed insert => window no longer empty => DB wins, no duplication
+  const plan3 = planDecWindowBoot([...plan2.decRows, { id: "vtrade_exn_999", timestamp: "2026-12-29T10:00:00.000Z" }], seed);
+  check("11c second boot => source db, no re-insert, no duplication", plan3.source === "db" && plan3.seedInsertNeeded === false && plan3.decRows.length === 2);
+  // 11d: window boundaries — Dec 1 00:00:00Z inside, Dec 22 00:00:00Z outside, seeds excluded
+  check("11d window boundary: Dec 1 in, Dec 22 out, vtrade_seed excluded",
+    isDecWindowRow({ id: "a", timestamp: "2026-12-01T00:00:00Z" }) === true &&
+    isDecWindowRow({ id: "b", timestamp: "2026-12-22T00:00:00Z" }) === false &&
+    isDecWindowRow({ id: "vtrade_seed_1", timestamp: "2026-12-05T00:00:00Z" }) === false);
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
