@@ -1046,6 +1046,9 @@ export class ExnessBrokerAdapter {
     timeframe: string,
     count = 120
   ): Promise<ExnessCandle[]> {
+    // Market data candlestick feeds on Exness are indexed by standard symbols (EURUSD, GBPJPY, XAGUSD, XAUUSD)
+    // rather than Cent symbols (EURUSDc, GBPJPYc). Using the base symbol directly eliminates redundant 400/404 failures and rate limits.
+    const baseInstrument = APEX_TO_EXNESS_MAP[pair] || pair.replace("/", "").replace(/c$/i, "");
     const cleanInstrument = this.getInstrumentSymbol(pair);
     const exnTimeframe = APEX_TO_EXNESS_TIMEFRAMES[timeframe] || "H1";
 
@@ -1059,7 +1062,7 @@ export class ExnessBrokerAdapter {
     // Note: Exness API hard-caps candle requests to a maximum count of 200. Values > 200 return HTTP 400 Bad Request.
     const safeCount = Math.min(Math.max(Math.abs(count), 1), 200);
     const nowIso = new Date().toISOString();
-    const pathWithQuery = `/v1/market-data/accounts/${this.config.accountId}/candles?instrument=${cleanInstrument}&timeframe=${exnTimeframe}&from=${encodeURIComponent(nowIso)}&count=${-safeCount}&price_type=bid`;
+    const pathWithQuery = `/v1/market-data/accounts/${this.config.accountId}/candles?instrument=${baseInstrument}&timeframe=${exnTimeframe}&from=${encodeURIComponent(nowIso)}&count=${-safeCount}&price_type=bid`;
 
     const headers = generateSignedHeaders({
       apiKey: this.config.apiKey,
@@ -1076,7 +1079,7 @@ export class ExnessBrokerAdapter {
 
     // Auto-retry on rate limit (HTTP 429)
     if (res.status === 429) {
-      await new Promise(r => setTimeout(r, 150));
+      await new Promise(r => setTimeout(r, 200));
       res = await fetch(`${accessPoint}${pathWithQuery}`, {
         method: "GET",
         headers,
@@ -1084,31 +1087,30 @@ export class ExnessBrokerAdapter {
       });
     }
 
-    // Market data candle feeds on Exness often use standard symbols (e.g. EURUSD) rather than Cent symbols (EURUSDc)
-    if (!res.ok && cleanInstrument.endsWith("c")) {
-      const baseInstrument = cleanInstrument.replace(/c$/i, "");
-      const basePathWithQuery = `/v1/market-data/accounts/${this.config.accountId}/candles?instrument=${baseInstrument}&timeframe=${exnTimeframe}&from=${encodeURIComponent(nowIso)}&count=${-safeCount}&price_type=bid`;
-      const baseHeaders = generateSignedHeaders({
+    // Fallback: If base instrument failed, try clean instrument symbol
+    if (!res.ok && cleanInstrument !== baseInstrument) {
+      const altPathWithQuery = `/v1/market-data/accounts/${this.config.accountId}/candles?instrument=${cleanInstrument}&timeframe=${exnTimeframe}&from=${encodeURIComponent(nowIso)}&count=${-safeCount}&price_type=bid`;
+      const altHeaders = generateSignedHeaders({
         apiKey: this.config.apiKey,
         privateKey: this.privateKeyObj!,
         method: "GET",
-        pathWithQuery: basePathWithQuery,
+        pathWithQuery: altPathWithQuery,
       });
-      let baseRes = await fetch(`${accessPoint}${basePathWithQuery}`, {
+      let altRes = await fetch(`${accessPoint}${altPathWithQuery}`, {
         method: "GET",
-        headers: baseHeaders,
+        headers: altHeaders,
         signal: AbortSignal.timeout(15000),
       });
-      if (baseRes.status === 429) {
-        await new Promise(r => setTimeout(r, 150));
-        baseRes = await fetch(`${accessPoint}${basePathWithQuery}`, {
+      if (altRes.status === 429) {
+        await new Promise(r => setTimeout(r, 200));
+        altRes = await fetch(`${accessPoint}${altPathWithQuery}`, {
           method: "GET",
-          headers: baseHeaders,
+          headers: altHeaders,
           signal: AbortSignal.timeout(15000),
         });
       }
-      if (baseRes.ok) {
-        res = baseRes;
+      if (altRes.ok) {
+        res = altRes;
       }
     }
 

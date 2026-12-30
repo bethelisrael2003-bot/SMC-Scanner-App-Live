@@ -1290,7 +1290,7 @@ interface LivePriceCacheEntry {
   fetchedAt: number;
 }
 
-const CANDLE_CACHE_TTL_MS = 25 * 1000;     // 25 seconds fast cache
+const CANDLE_CACHE_TTL_MS = 60 * 1000;     // 60 seconds (covers full background scan cycle without expiring midway)
 const LIVE_PRICE_CACHE_TTL_MS = 3 * 1000;   // 3 seconds ultra-responsive broker quote cache
 
 const candleCache = new Map<string, CandleCacheEntry>();
@@ -9690,23 +9690,33 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
     potentialGainTp2 = Math.round(cashRisk * (0.50 + 0.50 * 2.50) * 100) / 100;
 
     // ════════════════════════════════════════════════════════════════
-    // AUTOMATED CAPITAL.COM DEMO ORDER TRIGGER
+    // AUTOMATED BROKER ORDER TRIGGER (EXNESS PRIMARY)
     // Protected by 5 Anti-Duplicate Execution Locks
     // STRICT RULE: ONLY executed during autonomous 1-minute background scan
     // NEVER triggered on frontend /api/confluence/scan page views!
     // ════════════════════════════════════════════════════════════════
     if (triggerExecution && autoTradingEnabled && (confluenceGrade === "A+" || confluenceGrade === "A")) {
-      executeCapitalDemoTrade({
-        pair,
-        direction: activeSetup.direction,
-        entryPrice,
-        sl,
-        tp1,
-        tp2,
-        riskPct,
-        grade: confluenceGrade,
-        source: gradeAEngine
-      }).catch(err => console.error(`[CAPITAL DEMO] Auto-execution error on ${pair}:`, err));
+      try {
+        console.log(`[CONFLUENCE AUTO-EXEC] 🚀 Triggering automated broker execution for ${pair} (${confluenceGrade} ${activeSetup.direction} @ ${entryPrice})...`);
+        const execResult = await executeCapitalDemoTrade({
+          pair,
+          direction: activeSetup.direction,
+          entryPrice,
+          sl,
+          tp1,
+          tp2,
+          riskPct,
+          grade: confluenceGrade,
+          source: gradeAEngine
+        });
+        if (execResult && execResult.success) {
+          console.log(`[CONFLUENCE AUTO-EXEC] ✅ TRADE FIRED SUCCESSFULLY on ${pair}! DealRef: ${execResult.dealReference}`);
+        } else {
+          console.warn(`[CONFLUENCE AUTO-EXEC] ⚠️ Order not executed on ${pair}: ${execResult?.reason || "Unknown reason"}`);
+        }
+      } catch (execErr: any) {
+        console.error(`[CONFLUENCE AUTO-EXEC] ❌ Fatal error executing ${pair}:`, execErr?.message || execErr);
+      }
     }
   }
 
