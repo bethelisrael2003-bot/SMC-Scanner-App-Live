@@ -16,6 +16,7 @@
  */
 
 export const INTERIM_RISK_CAP_PCT = 1.0;   // C3-3: pre-pilot safety cap, per POSITION
+export const EQUITY_MAX_PLAUSIBLE_MOVE = 0.05; // REV-004: 5% max equity move between fetches with 0 open positions
 export const MIN_LOT = 0.01;                // Exness Standard Cent minimum volume
 export const DAILY_MAX_LOSS_R = 3.0;        // freeze at -3R realized in the UTC day
 export const DAILY_MAX_CONSEC_LOSSES = 2;   // or 2 consecutive full-stop positions
@@ -121,4 +122,26 @@ export function dailyLossBreaker(todaysClosed: ClosedOutcome[]): {
     return { frozen: true, realizedLossR: lossR, consecutiveFullStops: consec, reason: "CONSECUTIVE_STOPS" };
   }
   return { frozen: false, realizedLossR: lossR, consecutiveFullStops: consec };
+}
+
+
+/**
+ * REV-004 addendum (equity input integrity): a live-equity reading is only usable for
+ * sizing if it is plausible versus the last accepted reading. A move larger than
+ * EQUITY_MAX_PLAUSIBLE_MOVE (5%) with NO open positions is treated as a fetch fault
+ * (observed 22:02:40 UTC flap: 898.96 -> 1200.00 startingDeposit -> 898.96 = +33.5%,
+ * 0 positions). With open exposure, larger moves are normal floating PnL.
+ * No prior baseline (first fetch after boot) => accept and set the baseline.
+ */
+export function isEquityPlausible(
+  lastAccepted: number | null,
+  candidate: number,
+  openPositions: number | null
+): boolean {
+  if (!isFinite(candidate) || candidate <= 0) return false;
+  if (lastAccepted === null || lastAccepted <= 0) return true;
+  const move = Math.abs(candidate - lastAccepted) / lastAccepted;
+  if (move <= EQUITY_MAX_PLAUSIBLE_MOVE) return true;
+  // Big move: only plausible with verified open exposure; unknown position count => reject (fail-closed)
+  return openPositions !== null && openPositions > 0;
 }

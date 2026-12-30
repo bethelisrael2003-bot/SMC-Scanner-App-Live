@@ -54,7 +54,7 @@ import { runRealExnessDemoTest } from "./test_live_exness_demo";
 import { tradeEventLogger } from "./tradeEventLogger";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { evaluateKronosTrajectory } from "./kronosEngine";
-import { sizePositionLiveEquity, dailyLossBreaker, INTERIM_RISK_CAP_PCT } from "./riskGuards";
+import { sizePositionLiveEquity, dailyLossBreaker, isEquityPlausible, INTERIM_RISK_CAP_PCT } from "./riskGuards";
 import type { ClosedOutcome } from "./riskGuards";
 import { resolveAutoTradingState, formatBootLog } from "./autoTradingState";
 
@@ -882,15 +882,30 @@ function checkSundaySpreadArmor(pair: string, liveSpreadPips: number): { isLocke
   return { isLocked: false, threshold: maxAllowed, isSundayReopen };
 }
 
-/** T-1.1 SAFETY: live equity in account currency (USC on the cent account). Null => callers fail closed. */
+/** T-1.1 SAFETY: live equity in account currency (USC on the cent account). Null => callers fail closed.
+ *  REV-004: plausibility-bounded — an implausible reading (e.g. the 898.96 -> 1200.00 startingDeposit
+ *  fallback flap at 22:02:40 UTC) is rejected as a fetch fault: no baseline update, null returned. */
+let lastAcceptedEquityUSC: number | null = null;
 async function getLiveEquityUSC(): Promise<number | null> {
   try {
     const acct = await exnessAdapter.getAccount();
     const eq = Number(acct?.equity);
-    if (isFinite(eq) && eq > 0) return eq;
     const bal = Number(acct?.balance);
-    if (isFinite(bal) && bal > 0) return bal;
-    return null;
+    const candidate = (isFinite(eq) && eq > 0) ? eq : ((isFinite(bal) && bal > 0) ? bal : NaN);
+    if (!isFinite(candidate)) return null;
+    // Open-position count for the plausibility check: from the same account snapshot if exposed,
+    // else fail-closed (null => big move rejected).
+    let openCount: number | null = null;
+    try {
+      const snap: any = await exnessAdapter.getSnapshot();
+      if (snap && Array.isArray(snap.positions)) openCount = snap.positions.length;
+    } catch { openCount = null; }
+    if (!isEquityPlausible(lastAcceptedEquityUSC, candidate, openCount)) {
+      console.error(`[RISK][EQUITY_FLAP_REJECTED] live equity ${candidate} vs last accepted ${lastAcceptedEquityUSC} (openPositions=${openCount}) — implausible move, treated as fetch fault.`);
+      return null;
+    }
+    lastAcceptedEquityUSC = candidate;
+    return candidate;
   } catch (e: any) {
     console.warn(`[RISK] Live equity fetch failed: ${e?.message || e}`);
     return null;
@@ -9969,7 +9984,7 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       !isExnessPrimary ? getCapitalAccountBalance().catch(() => null) : Promise.resolve(null)
     ]);
 
-    const accountTotalPnl = exnAccount ? Number((exnAccount.equity - exnAccount.balance).toFixed(2)) : 0;
+    const accountTotalPnl = (exnAccount && isFinite(Number(exnAccount.equity)) && isFinite(Number(exnAccount.balance))) ? Number((Number(exnAccount.equity) - Number(exnAccount.balance)).toFixed(2)) : 0;
     const isCent = activeTradingConfig.accountType === "cent";
 
     // Query live USD/JPY rate once if any JPY pairs are open, for precise JPY->USD profit conversion
@@ -10083,12 +10098,16 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
     });
 
     const defaultBal = activeTradingConfig.accountType === "cent" ? 1200.00 : 12.00;
-    const balance = exnAccount?.balance ?? defaultBal;
-    const equity = exnAccount?.equity ?? balance;
+    // REV-004 root cause (flap at 22:02:40 UTC): previously balance/equity fell back to the
+    // deposit constant (1200 = startingDeposit) when the live account fetch failed. That is a
+    // phantom equity reading — never emit it: report null + an explicit flag instead.
+    const hasLiveAccount = !!exnAccount && isFinite(Number(exnAccount.balance));
+    const balance = hasLiveAccount ? Number(exnAccount.balance) : null;
+    const equity = hasLiveAccount ? Number((exnAccount as any).equity ?? exnAccount.balance) : null;
     const startingDeposit = defaultBal;
     const accountDeposit = defaultBal;
     const usedMargin = exnAccount ? (exnAccount.usedMargin ?? 0) : 0;
-    const availableMargin = exnAccount?.freeMargin ?? balance;
+    const availableMargin = hasLiveAccount ? ((exnAccount as any).freeMargin ?? balance) : null;
 
     res.json({
       autoTradingEnabled,
@@ -10107,7 +10126,7 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       usedMargin,              // Margin locked by open positions
       available: availableMargin,
       availableMargin,
-      profitLoss: exnAccount ? Number((equity - balance).toFixed(2)) : 0,
+      profitLoss: hasLiveAccount ? Number((Number(equity) - Number(balance)).toFixed(2)) : null,
       openPositionsCount: allOpenPositions.length,
       openPositions: allOpenPositions,
       cooldowns: cooldownList,

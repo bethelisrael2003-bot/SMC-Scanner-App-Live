@@ -11,6 +11,7 @@
 import {
   sizePositionLiveEquity,
   dailyLossBreaker,
+  isEquityPlausible,
   INTERIM_RISK_CAP_PCT,
   MIN_LOT,
 } from "./riskGuards";
@@ -83,6 +84,19 @@ console.log("=== T-1.1 safety patch tests ===");
   check("5b lot is multiple of 0.01", Math.abs(Math.round(r.lotSize * 100) - r.lotSize * 100) < 1e-9);
 }
 
+// ── 7. REV-004 equity-plausibility bound (sizing input integrity) ─────
+{
+  // observed flap: 898.96 -> 1200.00 (startingDeposit fallback) with 0 open positions => implausible
+  check("7a flap 898.96->1200.00 @0 positions => implausible (fetch fault)", isEquityPlausible(898.96, 1200.0, 0) === false);
+  check("7b same move with open exposure => plausible (floating PnL)", isEquityPlausible(898.96, 1200.0, 2) === true);
+  check("7c small move <=5% @0 positions => plausible", isEquityPlausible(898.96, 910.0, 0) === true);
+  check("7d first fetch (no baseline) => plausible", isEquityPlausible(null, 898.96, 0) === true);
+  check("7e unknown position count @big move => fail-closed (implausible)", isEquityPlausible(898.96, 1200.0, null) === false);
+  // chain: implausible reading => getLiveEquityUSC returns null => sizing fails closed => zero orders
+  const sz = sizePositionLiveEquity({ equity: null, pipValuePer001Lot: 0.8, slPips: 10 });
+  check("7f implausible/failed equity => no order (EQUITY_UNAVAILABLE)", !sz.ok && sz.reason === "EQUITY_UNAVAILABLE" && sz.lotSize === 0);
+}
+
 // ── 6. C-V1 precedence: mongo > file-seed > env > config ─────────────
 {
   const base = { envDefault: undefined as string | undefined, fileState: null as { enabled: boolean } | null, configFallback: true };
@@ -96,7 +110,7 @@ console.log("=== T-1.1 safety patch tests ===");
   const r3 = resolveAutoTradingState({ ...base, mongoRecord: null, envDefault: "true" });
   check("6c env fallback", r3.enabled === true && r3.source === "env");
   // 6d: nothing => config fallback
-  const r4 = resolveAutoTradingState({ ...base, envDefault: undefined });
+  const r4 = resolveAutoTradingState({ ...base, mongoRecord: null, envDefault: undefined });
   check("6d config fallback", r4.enabled === true && r4.source === "config");
   // 6e: boot log names source AND value (C-V1 requirement)
   const log = formatBootLog(r1);
