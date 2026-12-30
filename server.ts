@@ -54,7 +54,8 @@ import { runRealExnessDemoTest } from "./test_live_exness_demo";
 import { tradeEventLogger } from "./tradeEventLogger";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { evaluateKronosTrajectory } from "./kronosEngine";
-import { sizePositionLiveEquity, dailyLossBreaker, isEquityPlausible, INTERIM_RISK_CAP_PCT } from "./riskGuards";
+import { dailyLossBreaker, isEquityPlausible, INTERIM_RISK_CAP_PCT } from "./riskGuards";
+import { BOOT_DEFAULT_ENABLED, canExecuteOrders } from "./autoTradingState";
 import type { ClosedOutcome } from "./riskGuards";
 import { resolveAutoTradingState, formatBootLog } from "./autoTradingState";
 
@@ -570,16 +571,18 @@ function saveAutoTradingState(enabled: boolean): void {
     console.error("[AUTO-TRADING] Failed to persist state file:", err);
   }
 }
-async function persistAutoTradingStateMongo(enabled: boolean): Promise<void> {
+async function persistAutoTradingStateMongo(enabled: boolean): Promise<{ persisted: boolean; warning?: string }> {
   try {
-    if (!isDbReady()) return;
+    if (!isDbReady()) return { persisted: false, warning: "Mongo not connected — state will not survive a restart" };
     await AutoTradingStateModel.findByIdAndUpdate(
       "global",
       { data: { enabled, updatedAt: new Date().toISOString() } },
       { upsert: true }
     );
-  } catch (err) {
+    return { persisted: true };
+  } catch (err: any) {
     console.error("[AUTO-TRADING] Failed to persist state to Mongo:", err);
+    return { persisted: false, warning: `Mongo persist failed (${err?.message || err}) — state will not survive a restart` };
   }
 }
 async function resolveAutoTradingStateFromDb(): Promise<void> {
@@ -601,10 +604,18 @@ async function resolveAutoTradingStateFromDb(): Promise<void> {
     configFallback: activeTradingConfig?.autoTradingEnabled ?? true,
   });
   autoTradingEnabled = r.enabled;
+  autoStateResolved = true;
   console.log(formatBootLog(r));
+  console.log(`[AUTO-TRADING] Boot gate resolved: orders ${canExecuteOrders({ resolved: autoStateResolved, enabled: autoTradingEnabled }) ? "PERMITTED" : "BLOCKED"} (source: ${r.source})`);
 }
-let autoTradingEnabled = loadAutoTradingState();
-console.log(`[AUTO-TRADING] Pre-DB boot state: ${autoTradingEnabled ? "ON" : "OFF"} (file/env/config; Mongo record re-checked after DB connect)`);
+// F1 (REV-005): boot-window gate. Module load ALWAYS starts with orders disabled and
+// autoStateResolved=false; the pre-DB seed value is logged for visibility but cannot
+// authorize an order until resolveAutoTradingStateFromDb() completes (Mongo authoritative).
+const preDbSeedValue = loadAutoTradingState();
+let autoTradingEnabled = false;
+let autoStateResolved = false;
+console.log(`[AUTO-TRADING] Pre-DB seed value: ${preDbSeedValue ? "ON" : "OFF"} (NOT authoritative until Mongo re-resolution; orders blocked until then)`);
+if (autoTradingEnabled !== BOOT_DEFAULT_ENABLED) { console.log(`[AUTO-TRADING] boot default enforced: orders disabled (BOOT_DEFAULT_ENABLED=${BOOT_DEFAULT_ENABLED})`); }
 const executedTradeHashes = new Set<string>();
 const lastExecutionTimes = new Map<string, number>();
 let isExecutionLockActive = false;
@@ -914,7 +925,12 @@ async function getLiveEquityUSC(): Promise<number | null> {
 
 async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: boolean; dealReference?: string; reason?: string }> {
   const execTag = activeTradingConfig.isDemo ? "[EXNESS DEMO]" : "[EXNESS REAL]";
-  if (!autoTradingEnabled) {
+  // F1 (REV-005): no order before the authoritative auto-state is resolved (boot window).
+  if (!autoStateResolved) {
+    console.log(`${execTag} Auto-trade skipped: auto-trading state not yet resolved (boot gate).`);
+    return { success: false, reason: "Auto-trading state not yet resolved (boot gate)" };
+  }
+  if (!canExecuteOrders({ resolved: autoStateResolved, enabled: autoTradingEnabled })) {
     console.log(`${execTag} Auto-trade skipped: Feature is currently toggled OFF.`);
     return { success: false, reason: "Auto-trading is toggled OFF" };
   }
@@ -968,19 +984,16 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       const closeDate = (t.closeTimestamp || t.timestamp || "").slice(0, 10);
       return closeDate === todayStr && t.status && t.status.startsWith("Closed");
     });
-    const todayLosses = todayClosedTrades.filter((t: any) => t.status === "Closed - LOSS" || (t.rrGained && t.rrGained < 0)).length;
-    if (todayLosses >= 2) {
-      console.log(`${execTag} Blocked by Circuit Breaker: Daily loss ceiling reached (${todayLosses} losses today). Trading halted for today to protect capital.`);
-      return { success: false, reason: "Daily Circuit Breaker: Max 2 losses reached today" };
-    }
-    // T-1.1 (REV-001 P-5 carve-out 3): realized -3R or 2 consecutive full-stop positions in the UTC day => freeze entries.
+    // T-1.1 (REV-001 P-5 carve-out 3 + R4 fold): ONE evaluation — realized -3R, 2 consecutive
+    // full stops, OR legacy GUARD 0D max 2 losses/day — whichever first. (The old separate
+    // 2-loss block was removed here; its rule now lives inside dailyLossBreaker as LOSS_COUNT.)
     try {
       const outcomesToday: ClosedOutcome[] = [...todayClosedTrades]
         .sort((a: any, b: any) => new Date(a.closeTimestamp || a.timestamp || 0).getTime() - new Date(b.closeTimestamp || b.timestamp || 0).getTime())
         .map((t: any) => (t.status === "Closed - WIN" ? "WIN" : (t.status === "Closed - LOSS" ? "LOSS" : "BE")));
       const breaker = dailyLossBreaker(outcomesToday);
       if (breaker.frozen) {
-        console.log(`${execTag} Blocked by T-1.1 Daily Breaker: ${breaker.reason} (realizedLossR=${breaker.realizedLossR}, consecutiveFullStops=${breaker.consecutiveFullStops}). Entries frozen for this UTC day.`);
+        console.log(`${execTag} Blocked by T-1.1 Daily Breaker: ${breaker.reason} (realizedLossR=${breaker.realizedLossR}, consecutiveFullStops=${breaker.consecutiveFullStops}, lossCount=${breaker.lossCount}). Entries frozen for this UTC day.`);
         return { success: false, reason: `Daily Circuit Breaker (T-1.1): ${breaker.reason} — entries frozen for the day` };
       }
     } catch (brErr: any) {
@@ -9813,7 +9826,7 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
     // STRICT RULE: ONLY executed during autonomous 1-minute background scan
     // NEVER triggered on frontend /api/confluence/scan page views!
     // ════════════════════════════════════════════════════════════════
-    if (triggerExecution && autoTradingEnabled && (confluenceGrade === "A+" || confluenceGrade === "A")) {
+    if (triggerExecution && autoStateResolved && canExecuteOrders({ resolved: autoStateResolved, enabled: autoTradingEnabled }) && (confluenceGrade === "A+" || confluenceGrade === "A")) {
       try {
         console.log(`[CONFLUENCE AUTO-EXEC] 🚀 Triggering automated broker execution for ${pair} (${confluenceGrade} ${activeSetup.direction} @ ${entryPrice})...`);
         const execResult = await executeCapitalDemoTrade({
@@ -10118,6 +10131,8 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       isDemo: activeTradingConfig.isDemo,
       accountType: activeTradingConfig.accountType,
       accountId: exnAccount?.accountId || process.env.EXN_ACCOUNT_ID || "11001126925",
+      hasLiveAccount,
+      accountDataAvailable: hasLiveAccount,
       balance,
       equity,
       startingDeposit,
@@ -10174,11 +10189,15 @@ app.get("/api/broker/verify-live", async (req, res) => {
 
 app.post(["/api/capital/toggle-auto", "/api/broker/toggle-auto"], async (req, res) => {
   if (!requireAdmin(req, res)) return;
+  // F1: a toggle before resolution would race the Mongo re-check; refuse instead of racing.
+  if (!autoStateResolved) {
+    return res.status(503).json({ success: false, error: "Auto-trading state not resolved yet (boot) — retry shortly" });
+  }
   autoTradingEnabled = !autoTradingEnabled;
   saveAutoTradingState(autoTradingEnabled);
-  await persistAutoTradingStateMongo(autoTradingEnabled); // C-V1: Mongo record is authoritative across restarts
+  const persist = await persistAutoTradingStateMongo(autoTradingEnabled); // C-V1: Mongo record is authoritative across restarts
   console.log(`[EXNESS EXECUTION] Auto-trading toggled: ${autoTradingEnabled ? "ACTIVE (ON)" : "DISABLED (OFF)"} (Mode: ${activeTradingConfig.tradingMode.toUpperCase()})`);
-  res.json({ success: true, autoTradingEnabled });
+  res.json({ success: true, autoTradingEnabled, ...(persist.warning ? { warning: persist.warning } : {}) });
 });
 
 app.post(["/api/capital/close-position", "/api/broker/close-position"], async (req, res) => {

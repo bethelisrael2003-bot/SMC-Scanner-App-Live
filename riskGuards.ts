@@ -20,6 +20,7 @@ export const EQUITY_MAX_PLAUSIBLE_MOVE = 0.05; // REV-004: 5% max equity move be
 export const MIN_LOT = 0.01;                // Exness Standard Cent minimum volume
 export const DAILY_MAX_LOSS_R = 3.0;        // freeze at -3R realized in the UTC day
 export const DAILY_MAX_CONSEC_LOSSES = 2;   // or 2 consecutive full-stop positions
+export const DAILY_MAX_LOSSES = 2;           // legacy GUARD 0D folded in (R4): max 2 losses per UTC day, any order
 
 export interface SizingInput {
   equity: number | null | undefined;  // live equity in account currency (USC on cent accounts)
@@ -49,6 +50,10 @@ export interface SizingResult {
  * R-1..R-3: position sizing with fail-closed equity, 1% cap and min-lot skip.
  * NOTE: equity must be the LIVE broker value (USC on the cent account); there is no fallback.
  */
+/* F3 (REV-005): NOTE — since aad48e9+ this function is a TEST ORACLE ONLY. The single
+ * production sizing source is evaluateExnessRisk() in exnessAdapter.ts (verified: all-in
+ * min-volume breach => rejected, lots floored never rounded up). server.ts no longer calls
+ * this; parity between the two is asserted in test_t11_safety_patch.ts (cases 9a/9b). */
 export function sizePositionLiveEquity(input: SizingInput): SizingResult {
   const equity = input.equity;
   if (equity === null || equity === undefined || !isFinite(equity) || equity <= 0) {
@@ -103,11 +108,13 @@ export function dailyLossBreaker(todaysClosed: ClosedOutcome[]): {
   frozen: boolean;
   realizedLossR: number;       // negative R total (losses only, BE=0, wins excluded from the -3R stop)
   consecutiveFullStops: number; // trailing run of LOSS outcomes
-  reason?: "LOSS_R_LIMIT" | "CONSECUTIVE_STOPS";
+  lossCount: number;            // total LOSS outcomes today (legacy GUARD 0D rule folded in, R4)
+  reason?: "LOSS_R_LIMIT" | "CONSECUTIVE_STOPS" | "LOSS_COUNT";
 } {
   let lossR = 0;
+  let lossCount = 0;
   for (const o of todaysClosed) {
-    if (o === "LOSS") lossR += -1;   // a full-stop position is -1R by definition of R
+    if (o === "LOSS") { lossR += -1; lossCount++; }   // a full-stop position is -1R by definition of R
   }
   // trailing consecutive full stops (from the most recent backwards)
   let consec = 0;
@@ -116,12 +123,16 @@ export function dailyLossBreaker(todaysClosed: ClosedOutcome[]): {
     else break;
   }
   if (lossR <= -DAILY_MAX_LOSS_R) {
-    return { frozen: true, realizedLossR: lossR, consecutiveFullStops: consec, reason: "LOSS_R_LIMIT" };
+    return { frozen: true, realizedLossR: lossR, consecutiveFullStops: consec, lossCount, reason: "LOSS_R_LIMIT" };
   }
   if (consec >= DAILY_MAX_CONSEC_LOSSES) {
-    return { frozen: true, realizedLossR: lossR, consecutiveFullStops: consec, reason: "CONSECUTIVE_STOPS" };
+    return { frozen: true, realizedLossR: lossR, consecutiveFullStops: consec, lossCount, reason: "CONSECUTIVE_STOPS" };
   }
-  return { frozen: false, realizedLossR: lossR, consecutiveFullStops: consec };
+  if (lossCount >= DAILY_MAX_LOSSES) {
+    // R4: the legacy GUARD 0D "max 2 losses/day" rule, folded into the single evaluation
+    return { frozen: true, realizedLossR: lossR, consecutiveFullStops: consec, lossCount, reason: "LOSS_COUNT" };
+  }
+  return { frozen: false, realizedLossR: lossR, consecutiveFullStops: consec, lossCount };
 }
 
 

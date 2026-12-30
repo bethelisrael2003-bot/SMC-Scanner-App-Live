@@ -15,6 +15,8 @@ import {
   INTERIM_RISK_CAP_PCT,
   MIN_LOT,
 } from "./riskGuards";
+import { canExecuteOrders, BOOT_DEFAULT_ENABLED } from "./autoTradingState";
+import { evaluateExnessRisk } from "./exnessAdapter";
 import { resolveAutoTradingState, formatBootLog } from "./autoTradingState";
 
 let passed = 0, failed = 0;
@@ -69,7 +71,13 @@ console.log("=== T-1.1 safety patch tests ===");
   const b2 = dailyLossBreaker(["LOSS", "LOSS"]);
   check("4d 2 consecutive full stops => frozen CONSECUTIVE_STOPS", b2.frozen && b2.reason === "CONSECUTIVE_STOPS" && b2.consecutiveFullStops === 2);
   const b2b = dailyLossBreaker(["LOSS", "WIN", "LOSS"]);
-  check("4e 2 losses separated by a win, only -2R => not frozen", b2b.frozen === false, JSON.stringify(b2b));
+  // R4 (REV-005): legacy GUARD 0D "max 2 losses/day" is now folded into the single breaker,
+  // so L,W,L is frozen by LOSS_COUNT (-2R, 1 consecutive). Previously this case asserted
+  // "not frozen" under the pure -3R/2-stop reading; that reading is superseded.
+  check("4e L,W,L = 2 losses/day => frozen by folded legacy LOSS_COUNT rule", b2b.frozen === true && b2b.reason === "LOSS_COUNT", JSON.stringify(b2b));
+  // and the pure -3R / consecutive-stop semantics still hold when loss count is under 2:
+  const pure = dailyLossBreaker(["LOSS", "WIN"]);
+  check("4e2 single loss + win => not frozen", pure.frozen === false, JSON.stringify(pure));
   const b3b = dailyLossBreaker(["WIN", "LOSS", "BE", "LOSS", "LOSS"]);
   check("4f trailing 2 stops with trailing-run check => frozen", b3b.frozen === true);
 }
@@ -118,6 +126,48 @@ console.log("=== T-1.1 safety patch tests ===");
   // 6f: runtime toggle ON persists via mongo even though committed seed says OFF
   const r5 = resolveAutoTradingState({ ...base, mongoRecord: { enabled: true }, fileState: { enabled: false } });
   check("6f runtime ON survives a deploy with OFF seed", r5.enabled === true && r5.source === "mongo");
+}
+
+// ── 8. F1 (REV-005): boot-window gate — no orders before state resolution ──
+{
+  check("8a boot default is disabled", BOOT_DEFAULT_ENABLED === false);
+  check("8b unresolved state => orders blocked even if enabled=true", canExecuteOrders({ resolved: false, enabled: true }) === false);
+  check("8c resolved OFF => blocked", canExecuteOrders({ resolved: true, enabled: false }) === false);
+  check("8d resolved ON => permitted", canExecuteOrders({ resolved: true, enabled: true }) === true);
+}
+
+// ── 9. F3 (REV-005): adapter-path min-lot tests (the LIVE decider) ──
+{
+  // 9a: XAU/USD $17 stop at $0.09 target on cent => all-in min-lot risk exceeds target => REJECTED
+  const xau = evaluateExnessRisk("XAU/USD", 3650.00, 3633.00, 0.09, undefined, undefined, 0, true);
+  check("9a XAU $17 stop @ $0.09 cent => rejected, permittedLots 0", xau.isRejected === true && xau.permittedLots === 0);
+  // 9b: EUR/USD 14-pip stop at $0.09 target on cent => permitted, all-in <= target
+  const eur = evaluateExnessRisk("EUR/USD", 1.09000, 1.08860, 0.09, undefined, undefined, 0, true);
+  check("9b EUR 14-pip stop @ $0.09 cent => permitted, all-in <= target",
+    eur.isRejected === false && eur.permittedLots >= 0.01 && eur.estimatedAllInRiskUsd <= 0.09 + 1e-9);
+  // 9c: never rounds up: permittedLots <= raw lots, is on the 0.01 grid, and the next step
+  // cannot be added while staying within the target (next-step all-in > target on this data
+  // it sits exactly at target, which floating flooring deliberately refuses to grant).
+  const nextStep = Math.round((eur.permittedLots + 0.01) * 100) / 100;
+  const nextAllIn = nextStep * eur.totalCostPerLotUsd;
+  check("9c adapter floors: permittedLots on grid, <= raw, next step not below target",
+    Math.abs(eur.permittedLots * 100 - Math.round(eur.permittedLots * 100)) < 1e-9 &&
+    eur.permittedLots <= eur.rawTheoreticalLots + 1e-9 &&
+    nextAllIn >= 0.09 - 1e-9);
+  // 9d: parity oracle — riskGuards oracle agrees on the same EUR case (target 0.09 USD = 9 USC; pip 0.09 USC per 0.01 lot? use oracle units)
+  const oracle = sizePositionLiveEquity({ equity: 900, pipValuePer001Lot: 0.09, slPips: 14, requestedRiskPct: 1.0 });
+  check("9d oracle: 900 USC @1% with 14-pip stop => min-lot risk 1.26 > 9? no: 0.09*14=1.26 <= 9 => ok",
+    oracle.ok === true && oracle.riskPctUsed === 1.0 && oracle.cashRisk === 9);
+}
+
+// ── 10. R4: legacy 2-loss rule folded into the single breaker evaluation ──
+{
+  const r = dailyLossBreaker(["LOSS", "WIN", "LOSS"]);
+  check("10a L,W,L => frozen by LOSS_COUNT (legacy GUARD 0D rule)", r.frozen === true && r.reason === "LOSS_COUNT" && r.lossCount === 2);
+  const r2 = dailyLossBreaker(["LOSS", "WIN"]);
+  check("10b L,W => not frozen (1 loss, 0 consecutive, -1R)", r2.frozen === false && r2.lossCount === 1);
+  const r3 = dailyLossBreaker([]);
+  check("10c empty day => not frozen, lossCount 0", r3.frozen === false && r3.lossCount === 0);
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);

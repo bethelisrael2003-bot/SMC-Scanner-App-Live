@@ -195,10 +195,13 @@ export function calculateCentLotSize(
 ): { lotSize: number; cashRisk: number } {
   const cashRisk = balanceUsd * (riskPct / 100.0);
   const pipVal = getPipValuePer001Lot(pair);
-  if (slPips <= 0 || pipVal <= 0) return { lotSize: 0.01, cashRisk };
+  if (slPips <= 0 || pipVal <= 0) return { lotSize: 0, cashRisk: 0 };
   
   const rawLot = (cashRisk / (slPips * pipVal)) / 100.0;
-  const lotSize = Math.max(0.01, Math.floor(rawLot * 100) / 100);
+  // R1 (REV-005): floor-or-zero — never round UP to the 0.01 minimum. If the floored
+  // size is below min lot, return 0 (SKIP) so no caller inherits round-up semantics.
+  const floored = Math.floor(rawLot * 100) / 100;
+  const lotSize = floored >= 0.01 ? floored : 0;
   return { lotSize, cashRisk };
 }
 
@@ -206,8 +209,9 @@ export function calculateCentLotSize(
  * Full SMC & Price Action Analysis Pipeline
  */
 export function analyzeSmcChart(input: ChartAnalysisInput): AggressiveAnalysisResult {
-  const balance = input.accountBalanceUsd ?? 677;
-  const riskPct = input.customRiskPct ?? 6.0;
+  // R2 (REV-005): no silent 677 / 6.0 defaults — sizing inputs must be provided by callers.
+  const balance = input.accountBalanceUsd ?? 0;
+  const riskPct = Math.min(input.customRiskPct ?? 0, 1.0);
   const pipSize = getPipSize(input.pair);
   
   // 1. Session Timing Filter (WAT)

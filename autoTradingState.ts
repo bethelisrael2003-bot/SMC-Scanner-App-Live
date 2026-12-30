@@ -48,3 +48,15 @@ export function resolveAutoTradingState(i: AutoStateInputs): AutoStateResolution
 export function formatBootLog(r: AutoStateResolution): string {
   return `[AUTO-TRADING] Startup state: ${r.enabled ? "ON" : "OFF"} (source: ${r.source} — ${r.detail})`;
 }
+
+
+/**
+ * F1 (REV-005): boot-window gate — orders may only execute once the authoritative
+ * state has been resolved (Mongo re-check after DB connect). At module load the
+ * server starts with autoTradingEnabled=false + autoStateResolved=false, so no
+ * early background cycle can act on a stale pre-DB seed value.
+ */
+export const BOOT_DEFAULT_ENABLED = false;
+export function canExecuteOrders(state: { resolved: boolean; enabled: boolean }): boolean {
+  return state.resolved === true && state.enabled === true;
+}
