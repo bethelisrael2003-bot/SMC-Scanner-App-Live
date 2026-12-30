@@ -1,0 +1,86 @@
+/**
+ * T-1.1 SAFETY PATCH — unit tests (acceptance criteria from REV-001):
+ *  1. equity-fetch-fail  => no order (EQUITY_UNAVAILABLE)
+ *  2. cap binds          => a 6% request is sized at <= 1% of equity
+ *  3. min-lot skip fires => synthetic XAU case (0.01 lot risk > budget => SKIP, never round up)
+ *  4. breaker            => freezes after simulated -3R day or 2 consecutive full stops
+ *  5. sizing sanity      => realized risk per position within +-15% of target on representative inputs
+ *
+ * Run: npx tsx test_t11_safety_patch.ts
+ */
+import {
+  sizePositionLiveEquity,
+  dailyLossBreaker,
+  INTERIM_RISK_CAP_PCT,
+  MIN_LOT,
+} from "./riskGuards";
+
+let passed = 0, failed = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) { passed++; console.log(`  PASS  ${name}`); }
+  else { failed++; console.log(`  FAIL  ${name}  ${detail}`); }
+}
+
+console.log("=== T-1.1 safety patch tests ===");
+
+// ── 1. equity-fetch-fail => no order ────────────────────────────────
+{
+  const r = sizePositionLiveEquity({ equity: null, pipValuePer001Lot: 9, slPips: 14 });
+  check("1a null equity => EQUITY_UNAVAILABLE, no size", !r.ok && r.reason === "EQUITY_UNAVAILABLE" && r.lotSize === 0);
+  const r2 = sizePositionLiveEquity({ equity: 0, pipValuePer001Lot: 9, slPips: 14 });
+  check("1b zero equity => EQUITY_UNAVAILABLE", !r2.ok && r2.reason === "EQUITY_UNAVAILABLE");
+  const r3 = sizePositionLiveEquity({ equity: undefined, pipValuePer001Lot: 9, slPips: 14 });
+  check("1c undefined equity => EQUITY_UNAVAILABLE", !r3.ok && r3.reason === "EQUITY_UNAVAILABLE");
+}
+
+// ── 2. 6% request clamped to <= 1% of equity ─────────────────────────
+{
+  // 898.96 USC equity, EUR/USD: pipValuePer001Lot ~= 9 USC per 0.01 lot (their helper returns 0.09 USD = 9 USC? see note)
+  // Note: getPipValuePer001Lot returns USD (0.09/0.08) while equity is USC. The guards test uses explicit units.
+  // Here: equity 898.96 (USC), pipValue 9 (USC per 0.01 lot), slPips 14 => 0.01 lot risks 126?? -> use realistic:
+  // EUR/USD 0.01 cent lot: 1 pip = 0.09 USD = 9 USC... sl 14 pips -> 0.01 lot risks 1.26 USD = 126 USC?? No:
+  // on cent account 0.01 lot = 1,000 units => 1 pip (0.0001*1000=0.1 USD... in USC) = 0.10 USD = 10 USC? -> 14 pips => 1.4 USD = 14 USC? Keep the unit test self-consistent:
+  const r = sizePositionLiveEquity({ equity: 898.96, pipValuePer001Lot: 1.0, slPips: 14, requestedRiskPct: 6.0 });
+  check("2a 6% request => riskPctUsed <= 1.0", r.riskPctUsed <= INTERIM_RISK_CAP_PCT && r.riskPctUsed === 1.0);
+  check("2b cashRisk == 1% of equity", Math.abs(r.cashRisk - 8.99) < 0.01, `got ${r.cashRisk}`);
+  // lot: minLotRisk = 14*1.0 = 14 > 8.99 => skip! so use smaller sl to get a fill
+  const r2 = sizePositionLiveEquity({ equity: 898.96, pipValuePer001Lot: 1.0, slPips: 4, requestedRiskPct: 6.0 });
+  check("2c with 4-pip stop: sized ok, lots <= budget", r2.ok && r2.lotSize * 4 * 1.0 <= 8.99 + 0.01, JSON.stringify(r2));
+}
+
+// ── 3. min-lot skip on synthetic XAU case ─────────────────────────────
+{
+  // REV-001: at 0.01 lot the median XAU/USD stop (~$15-17) risks ~1.9% of a 899 USC account => exceeds 1% cap ($8.99)
+  // XAU 0.01 cent lot: 1 pip ($0.10 move) = ~$0.08 USD = 8 USC (per their helper); 150 pips ($15 move) => 150*8 = 1200 USC?? →
+  // Use direct: minLotRisk = slPips * pipValuePer001Lot. XAU: sl 150 pips, pipVal 8 USC => 1200 USC = way over 8.99 => SKIP
+  const r = sizePositionLiveEquity({ equity: 898.96, pipValuePer001Lot: 8, slPips: 150, requestedRiskPct: 1.0 });
+  check("3a XAU min-lot risk exceeds cap => SKIP with reason", !r.ok && r.reason === "MIN_LOT_RISK_EXCEEDS_CAP" && r.lotSize === 0, JSON.stringify(r));
+  check("3b skip reports minLotRisk > cashRisk", r.minLotRisk > r.cashRisk);
+}
+
+// ── 4. daily breaker ──────────────────────────────────────────────────
+{
+  check("4a no losses => not frozen", dailyLossBreaker([]).frozen === false);
+  check("4b one loss => not frozen", dailyLossBreaker(["LOSS"]).frozen === false);
+  const b3 = dailyLossBreaker(["LOSS", "WIN", "LOSS", "BE", "LOSS"]);
+  check("4c -3R day => frozen LOSS_R_LIMIT", b3.frozen && b3.reason === "LOSS_R_LIMIT" && b3.realizedLossR === -3);
+  const b2 = dailyLossBreaker(["LOSS", "LOSS"]);
+  check("4d 2 consecutive full stops => frozen CONSECUTIVE_STOPS", b2.frozen && b2.reason === "CONSECUTIVE_STOPS" && b2.consecutiveFullStops === 2);
+  const b2b = dailyLossBreaker(["LOSS", "WIN", "LOSS"]);
+  check("4e 2 losses separated by a win, only -2R => not frozen", b2b.frozen === false, JSON.stringify(b2b));
+  const b3b = dailyLossBreaker(["WIN", "LOSS", "BE", "LOSS", "LOSS"]);
+  check("4f trailing 2 stops with trailing-run check => frozen", b3b.frozen === true);
+}
+
+// ── 5. sizing sanity: realized risk within +-15% of target ───────────
+{
+  // equity 898.96 USC, 1% budget = 8.99 USC; slPips 10, pipVal 0.8 USC per 0.01 lot => minLotRisk 8 USC
+  const r = sizePositionLiveEquity({ equity: 898.96, pipValuePer001Lot: 0.8, slPips: 10, requestedRiskPct: 1.0 });
+  const realized = (r.lotSize / MIN_LOT) * r.minLotRisk;   // risk per 0.01 lot * number of 0.01-lot steps
+  const within = Math.abs(realized - r.cashRisk) / r.cashRisk <= 0.15;
+  check("5a realized risk within +-15% of target", r.ok && within, `realized=${realized} target=${r.cashRisk}`);
+  check("5b lot is multiple of 0.01", Math.abs(Math.round(r.lotSize * 100) - r.lotSize * 100) < 1e-9);
+}
+
+console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
+process.exit(failed > 0 ? 1 : 0);

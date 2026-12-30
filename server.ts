@@ -54,6 +54,8 @@ import { runRealExnessDemoTest } from "./test_live_exness_demo";
 import { tradeEventLogger } from "./tradeEventLogger";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { evaluateKronosTrajectory } from "./kronosEngine";
+import { sizePositionLiveEquity, dailyLossBreaker, INTERIM_RISK_CAP_PCT } from "./riskGuards";
+import type { ClosedOutcome } from "./riskGuards";
 
 dotenv.config();
 
@@ -835,6 +837,21 @@ function checkSundaySpreadArmor(pair: string, liveSpreadPips: number): { isLocke
   return { isLocked: false, threshold: maxAllowed, isSundayReopen };
 }
 
+/** T-1.1 SAFETY: live equity in account currency (USC on the cent account). Null => callers fail closed. */
+async function getLiveEquityUSC(): Promise<number | null> {
+  try {
+    const acct = await exnessAdapter.getAccount();
+    const eq = Number(acct?.equity);
+    if (isFinite(eq) && eq > 0) return eq;
+    const bal = Number(acct?.balance);
+    if (isFinite(bal) && bal > 0) return bal;
+    return null;
+  } catch (e: any) {
+    console.warn(`[RISK] Live equity fetch failed: ${e?.message || e}`);
+    return null;
+  }
+}
+
 async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: boolean; dealReference?: string; reason?: string }> {
   const execTag = activeTradingConfig.isDemo ? "[EXNESS DEMO]" : "[EXNESS REAL]";
   if (!autoTradingEnabled) {
@@ -885,7 +902,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       }
     }
 
-    // ── GUARD 0D: Daily Portfolio Drawdown Circuit Breaker (Max 2 Losses/Day) ──
+    // ── GUARD 0D: Daily Portfolio Drawdown Circuit Breaker (T-1.1: 2 losses OR -3R, whichever first) ──
     const todayStr = new Date().toISOString().slice(0, 10);
     const todayClosedTrades = loadTrades().filter((t: any) => {
       const closeDate = (t.closeTimestamp || t.timestamp || "").slice(0, 10);
@@ -895,6 +912,20 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     if (todayLosses >= 2) {
       console.log(`${execTag} Blocked by Circuit Breaker: Daily loss ceiling reached (${todayLosses} losses today). Trading halted for today to protect capital.`);
       return { success: false, reason: "Daily Circuit Breaker: Max 2 losses reached today" };
+    }
+    // T-1.1 (REV-001 P-5 carve-out 3): realized -3R or 2 consecutive full-stop positions in the UTC day => freeze entries.
+    try {
+      const outcomesToday: ClosedOutcome[] = [...todayClosedTrades]
+        .sort((a: any, b: any) => new Date(a.closeTimestamp || a.timestamp || 0).getTime() - new Date(b.closeTimestamp || b.timestamp || 0).getTime())
+        .map((t: any) => (t.status === "Closed - WIN" ? "WIN" : (t.status === "Closed - LOSS" ? "LOSS" : "BE")));
+      const breaker = dailyLossBreaker(outcomesToday);
+      if (breaker.frozen) {
+        console.log(`${execTag} Blocked by T-1.1 Daily Breaker: ${breaker.reason} (realizedLossR=${breaker.realizedLossR}, consecutiveFullStops=${breaker.consecutiveFullStops}). Entries frozen for this UTC day.`);
+        return { success: false, reason: `Daily Circuit Breaker (T-1.1): ${breaker.reason} — entries frozen for the day` };
+      }
+    } catch (brErr: any) {
+      console.log(`${execTag} Blocked (fail-closed): daily breaker evaluation failed: ${brErr?.message}`);
+      return { success: false, reason: "Fail-closed: daily breaker evaluation failed" };
     }
 
     // ── GUARD 1: Active Position on Same Pair (Checked Across Both Brokers) ─────
@@ -1123,8 +1154,22 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       : (trade.direction === "BUY" ? trade.entryPrice + 2.5 * rawStopDist : trade.entryPrice - 2.5 * rawStopDist);
     const profitLevel2 = Number((targetTp2Raw + spreadOffset).toFixed(decDigits));
 
-    // ── Calculate Deal Size (Risk Parity for Standard or Cent Account) ──
-    const targetRiskUsd = activeTradingConfig.riskPerTradeUsd || (activeTradingConfig.accountType === "cent" ? 0.30 : 25.0);
+    // ── Calculate Deal Size (T-1.1: LIVE-EQUITY-SOURCED, capped at INTERIM_RISK_CAP_PCT per position) ──
+    // REV-001 C3-1/C3-3: the old fixed riskPerTradeUsd (0.36 USD ≈ 4% of a ~899 USC account) is retired.
+    // Budget = min(config risk, 1.0% of live equity). Equity missing => NO ORDER (fail-closed).
+    const liveEquityNow = await getLiveEquityUSC();
+    if (liveEquityNow === null) {
+      console.log(`[EXNESS EXECUTION] 🛑 Blocked (fail-closed): live equity unavailable — cannot size ${trade.pair}.`);
+      return { success: false, reason: "Fail-closed: live equity unavailable for sizing" };
+    }
+    const isCentAcct = activeTradingConfig.accountType === "cent";
+    const liveEquityUsd = isCentAcct ? liveEquityNow / 100 : liveEquityNow;   // USC -> USD for the USD-denominated risk engine
+    const configRiskUsd = activeTradingConfig.riskPerTradeUsd || (isCentAcct ? 0.30 : 25.0);
+    const cappedRiskUsd = Math.min(configRiskUsd, liveEquityUsd * (INTERIM_RISK_CAP_PCT / 100));
+    const targetRiskUsd = Math.round(cappedRiskUsd * 100) / 100;
+    if (targetRiskUsd < configRiskUsd) {
+      console.log(`[EXNESS RISK CAP] ${trade.pair}: config risk $${configRiskUsd.toFixed(2)} clamped to $${targetRiskUsd.toFixed(2)} (= ${INTERIM_RISK_CAP_PCT}% of live equity $${liveEquityUsd.toFixed(2)}).`);
+    }
 
     // Dynamic Broker Spread & Real-Time FX Conversion Rate Injection
     const liveSpreadPips = liveSpreadCheck?.spread_pips;
@@ -4330,8 +4375,8 @@ async function analyzeAggressivePair(pair: string): Promise<any> {
       h4Bars,
       h1Bars,
       m15Bars,
-      accountBalanceUsd: 677,
-      customRiskPct: 6.0
+      accountBalanceUsd: (await getLiveEquityUSC()) ?? 0, // T-1.1: was hard-coded 677
+      customRiskPct: INTERIM_RISK_CAP_PCT
     });
 
     return result;
@@ -6919,9 +6964,17 @@ async function runBackgroundCycle() {
     // ════════════════════════════════════════════════════════════════
     if (session.canTrade) {
       console.log("[BACKGROUND ENGINE] Scanning 4-Pair Institutional Confluence Engine (24/7 Background Auto-Trading)...");
+      // T-1.1: sizing equity comes from the LIVE broker account (was hard-coded 677).
+      // Fail-closed: if live equity cannot be fetched, no orders can fire this cycle (executeDemoTrade
+      // re-checks equity independently before any order), but scanning still runs for display.
+      const liveEqForScan = await getLiveEquityUSC();
+      const scanEquity = liveEqForScan !== null ? liveEqForScan : 0;
+      if (liveEqForScan === null) {
+        console.log("[BACKGROUND CONFLUENCE] WARN: live equity unavailable — sizing will fail closed at execution.");
+      }
       for (const pair of INSTITUTIONAL_CORE_PAIRS) {
         try {
-          await analyzePairConfluence(pair, 677, true);
+          await analyzePairConfluence(pair, scanEquity, true);
         } catch (err) {
           console.error(`[BACKGROUND CONFLUENCE] Error auto-scanning ${pair}:`, err);
         }
@@ -9138,7 +9191,7 @@ app.get("/api/aggressive-smc/signals", (req, res) => {
 
 app.post("/api/aggressive-smc/calculate-lot", (req, res) => {
   try {
-    const { balance = 677, riskPct = 6.0, slPips = 45.0, pair = "XAG/USD" } = req.body || {};
+    const { balance = 0, riskPct = INTERIM_RISK_CAP_PCT, slPips = 45.0, pair = "XAG/USD" } = req.body || {};
     const mm = calculateCentLotSize(Number(balance), Number(riskPct), Number(slPips), String(pair));
     const pipVal = getPipValuePer001Lot(String(pair));
     const potentialGainTp1 = mm.cashRisk * 0.50;
@@ -9304,7 +9357,7 @@ app.get("/api/daily-briefing", async (req, res) => {
 // PAIR-SPECIFIC GRADE A CONFLUENCE ENGINE (EUR/USD, GBP/JPY, XAG/USD)
 // ═══════════════════════════════════════════════════════════════════════
 
-async function analyzePairConfluence(pair: string, balance = 677, triggerExecution = false): Promise<any> {
+async function analyzePairConfluence(pair: string, balance = 0, triggerExecution = false): Promise<any> {
   const pSize = getPipSize(pair);
   const pipVal = getPipValuePer001Lot(pair);
   const toCandle = (c: any) => ({ open: c.o, high: c.h, low: c.l, close: c.c, time: c.t });
@@ -9574,25 +9627,25 @@ async function analyzePairConfluence(pair: string, balance = 677, triggerExecuti
     if (dirB === dirA || dirC === dirA) {
       confluenceGrade = "A+";
       activeSetup = setupA;
-      riskPct = 6.0; // 6.0% Aggressive Cent Risk
+      riskPct = Math.min(6.0, INTERIM_RISK_CAP_PCT); // T-1.1 cap: was 6.0% Aggressive Cent Risk
       candidateDir = dirA;
       reasoning = `GRADE A+ CONFLUENCE CONFIRMED (${totalScore}% Conviction): Dedicated Model (${gradeAEngine}) agrees with ${dirB === dirA ? gradeBEngine : gradeCEngine} on ${dirA}.`;
     } else {
       confluenceGrade = "A";
       activeSetup = setupA;
-      riskPct = 4.0; // 4.0% Standard Risk
+      riskPct = Math.min(4.0, INTERIM_RISK_CAP_PCT); // T-1.1 cap: was 4.0% Standard Risk
       candidateDir = dirA;
       reasoning = `GRADE A DEDICATED SETUP (${totalScore}% Conviction): Primary model (${gradeAEngine}) triggered a clean ${dirA} setup with zero opposing conflict.`;
     }
   } else if (dirB && dirC && dirB === dirC) {
     confluenceGrade = "B+";
     activeSetup = setupB;
-    riskPct = 2.0; // 2.0% Controlled Risk
+    riskPct = Math.min(2.0, INTERIM_RISK_CAP_PCT); // T-1.1 cap: was 2.0% Controlled Risk
     candidateDir = dirB;
     reasoning = `GRADE B+ SECONDARY CONFLUENCE (${totalScore}% Conviction): Alternative models (${gradeBEngine} & ${gradeCEngine}) agree on ${dirB}. (Primary model is quiet).`;
   } else if (totalScore >= 80 && sweepPts === 25 && isKillZone && candidateDir) {
     confluenceGrade = "A";
-    riskPct = 4.0; // 4.0% Standard Risk
+    riskPct = Math.min(4.0, INTERIM_RISK_CAP_PCT); // T-1.1 cap: was 4.0% Standard Risk
     const entryP = candidateDir === "BUY" ? curAsk : curBid;
     const minStopDist = pair.includes("JPY") ? 0.280 : (pair.includes("XAG") ? 0.50 : (pair.includes("XAU") ? 15.00 : 0.00160));
     const slBuffer = Math.max(1.8 * m15AtrVal, minStopDist * 0.75);
@@ -9808,7 +9861,9 @@ const CONFLUENCE_CACHE_TTL_MS = 15 * 1000; // 15 seconds fast in-memory cache
 
 app.get("/api/confluence/scan", async (req, res) => {
   try {
-    const balance = Number(req.query.balance) || 677;
+    // T-1.1: balance defaults to LIVE equity (was hard-coded 677). 0 => display-only, no sizing.
+    const liveEq = await getLiveEquityUSC();
+    const balance = Number(req.query.balance) || (liveEq !== null ? liveEq : 0);
     const force = req.query.force === "true";
     const now = Date.now();
 
@@ -9842,7 +9897,8 @@ app.get("/api/confluence/scan", async (req, res) => {
 app.get("/api/confluence/:pair", async (req, res) => {
   try {
     const pair = decodeURIComponent(req.params.pair);
-    const balance = Number(req.query.balance) || 677;
+    const liveEq = await getLiveEquityUSC();
+    const balance = Number(req.query.balance) || (liveEq !== null ? liveEq : 0);
     // Read-only frontend view: triggerExecution = false
     const result = await analyzePairConfluence(pair, balance, false);
     if (!result) return res.status(404).json({ error: "Pair not eligible" });
