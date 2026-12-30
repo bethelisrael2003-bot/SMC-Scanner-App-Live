@@ -56,6 +56,7 @@ import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { evaluateKronosTrajectory } from "./kronosEngine";
 import { sizePositionLiveEquity, dailyLossBreaker, INTERIM_RISK_CAP_PCT } from "./riskGuards";
 import type { ClosedOutcome } from "./riskGuards";
+import { resolveAutoTradingState, formatBootLog } from "./autoTradingState";
 
 dotenv.config();
 
@@ -533,33 +534,77 @@ interface CapitalTradeRequest {
   source: string;
 }
 
-// ── Persistent auto-trading switch ─────────────────────────────────────────
-// Fail-safe: defaults to OFF after any restart unless a saved state says ON or
-// AUTO_TRADING_DEFAULT=true is set. State file lives next to trades.json; on hosts
-// with an ephemeral disk (Render free) the bot simply comes back OFF after a redeploy.
+// ── Persistent auto-trading switch (C-V1 precedence: mongo > file-seed > env > config) ──
+// REV-002 C-V1: the committed auto_trading_state.json is a SEED ONLY. A runtime toggle
+// writes to Mongo (AutoTradingState) and that record is authoritative on every later boot,
+// so a stale committed file can never silently re-assert an old value across deploys.
 const AUTO_STATE_FILE = path.join(process.cwd(), "auto_trading_state.json");
-function loadAutoTradingState(): boolean {
+function readAutoStateFile(): { enabled: boolean } | null {
   try {
     if (fs.existsSync(AUTO_STATE_FILE)) {
-      return JSON.parse(fs.readFileSync(AUTO_STATE_FILE, "utf-8")).enabled === true;
+      const parsed = JSON.parse(fs.readFileSync(AUTO_STATE_FILE, "utf-8"));
+      if (parsed && typeof parsed.enabled === "boolean") return { enabled: parsed.enabled };
     }
   } catch (err) {
-    console.warn("[AUTO-TRADING] Could not read saved state, defaulting to config fallback:", err);
+    console.warn("[AUTO-TRADING] Could not read seed state file:", err);
   }
-  if (process.env.AUTO_TRADING_DEFAULT !== undefined) {
-    return process.env.AUTO_TRADING_DEFAULT === "true";
-  }
-  return activeTradingConfig?.autoTradingEnabled ?? true;
+  return null;
+}
+function loadAutoTradingState(): boolean {
+  // Boot-time synchronous resolution (pre-Mongo): file seed > env > config.
+  // After connectToDatabase(), resolveAutoTradingStateFromDb() re-resolves with the
+  // authoritative Mongo record and logs the final source+value loudly.
+  const r = resolveAutoTradingState({
+    mongoRecord: null,
+    envDefault: process.env.AUTO_TRADING_DEFAULT,
+    fileState: readAutoStateFile(),
+    configFallback: activeTradingConfig?.autoTradingEnabled ?? true,
+  });
+  return r.enabled;
 }
 function saveAutoTradingState(enabled: boolean): void {
+  // Best-effort local file mirror (ephemeral on Render) — Mongo is the authoritative store.
   try {
     fs.writeFileSync(AUTO_STATE_FILE, JSON.stringify({ enabled, updatedAt: new Date().toISOString() }));
   } catch (err) {
-    console.error("[AUTO-TRADING] Failed to persist state:", err);
+    console.error("[AUTO-TRADING] Failed to persist state file:", err);
   }
 }
+async function persistAutoTradingStateMongo(enabled: boolean): Promise<void> {
+  try {
+    if (!isDbReady()) return;
+    await AutoTradingStateModel.findByIdAndUpdate(
+      "global",
+      { data: { enabled, updatedAt: new Date().toISOString() } },
+      { upsert: true }
+    );
+  } catch (err) {
+    console.error("[AUTO-TRADING] Failed to persist state to Mongo:", err);
+  }
+}
+async function resolveAutoTradingStateFromDb(): Promise<void> {
+  let mongoRecord: { enabled: boolean; updatedAt?: string } | null = null;
+  try {
+    if (isDbReady()) {
+      const doc: any = await AutoTradingStateModel.findById("global").lean();
+      if (doc && doc.data && typeof doc.data.enabled === "boolean") {
+        mongoRecord = { enabled: doc.data.enabled, updatedAt: doc.data.updatedAt };
+      }
+    }
+  } catch (err) {
+    console.warn("[AUTO-TRADING] Could not read Mongo state, falling back to seed/env/config:", err);
+  }
+  const r = resolveAutoTradingState({
+    mongoRecord,
+    envDefault: process.env.AUTO_TRADING_DEFAULT,
+    fileState: readAutoStateFile(),
+    configFallback: activeTradingConfig?.autoTradingEnabled ?? true,
+  });
+  autoTradingEnabled = r.enabled;
+  console.log(formatBootLog(r));
+}
 let autoTradingEnabled = loadAutoTradingState();
-console.log(`[AUTO-TRADING] Startup state: ${autoTradingEnabled ? "ON" : "OFF"}`);
+console.log(`[AUTO-TRADING] Pre-DB boot state: ${autoTradingEnabled ? "ON" : "OFF"} (file/env/config; Mongo record re-checked after DB connect)`);
 const executedTradeHashes = new Set<string>();
 const lastExecutionTimes = new Map<string, number>();
 let isExecutionLockActive = false;
@@ -3366,6 +3411,9 @@ const Signal: any = mongoose.models.Signal || mongoose.model("Signal", signalSch
 // Gate-funnel statistics: single persisted document (see EMPTY_GATE_STATS)
 const gateStatSchema = new mongoose.Schema({ _id: String, data: Object }, { minimize: false });
 const GateStat: any = mongoose.models.GateStat || mongoose.model("GateStat", gateStatSchema);
+// C-V1: authoritative auto-trading switch state (survives restarts/redeploys; runtime toggles persist here)
+const autoTradingStateSchema = new mongoose.Schema({ _id: String, data: Object }, { minimize: false });
+const AutoTradingStateModel: any = mongoose.models.AutoTradingState || mongoose.model("AutoTradingState", autoTradingStateSchema);
 
 // Shadow position: passive outcome tracking for the classic detector.
 // Created when a wouldTrade episode fires; managed with the same resolution
@@ -8489,6 +8537,8 @@ async function startServer() {
   await connectToDatabase();
   await hydrateMemoryFromDatabase();
   await loadGateStats();
+  // C-V1: re-resolve auto-trading state now that Mongo is connected (authoritative record wins)
+  await resolveAutoTradingStateFromDb();
 
   // Auto-sync closed deals from broker immediately on startup so restarts never lose history
   try {
@@ -10103,10 +10153,11 @@ app.get("/api/broker/verify-live", async (req, res) => {
   }
 });
 
-app.post(["/api/capital/toggle-auto", "/api/broker/toggle-auto"], (req, res) => {
+app.post(["/api/capital/toggle-auto", "/api/broker/toggle-auto"], async (req, res) => {
   if (!requireAdmin(req, res)) return;
   autoTradingEnabled = !autoTradingEnabled;
   saveAutoTradingState(autoTradingEnabled);
+  await persistAutoTradingStateMongo(autoTradingEnabled); // C-V1: Mongo record is authoritative across restarts
   console.log(`[EXNESS EXECUTION] Auto-trading toggled: ${autoTradingEnabled ? "ACTIVE (ON)" : "DISABLED (OFF)"} (Mode: ${activeTradingConfig.tradingMode.toUpperCase()})`);
   res.json({ success: true, autoTradingEnabled });
 });

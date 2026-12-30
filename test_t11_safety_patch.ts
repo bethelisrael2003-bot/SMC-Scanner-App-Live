@@ -14,6 +14,7 @@ import {
   INTERIM_RISK_CAP_PCT,
   MIN_LOT,
 } from "./riskGuards";
+import { resolveAutoTradingState, formatBootLog } from "./autoTradingState";
 
 let passed = 0, failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -80,6 +81,29 @@ console.log("=== T-1.1 safety patch tests ===");
   const within = Math.abs(realized - r.cashRisk) / r.cashRisk <= 0.15;
   check("5a realized risk within +-15% of target", r.ok && within, `realized=${realized} target=${r.cashRisk}`);
   check("5b lot is multiple of 0.01", Math.abs(Math.round(r.lotSize * 100) - r.lotSize * 100) < 1e-9);
+}
+
+// ── 6. C-V1 precedence: mongo > file-seed > env > config ─────────────
+{
+  const base = { envDefault: undefined as string | undefined, fileState: null as { enabled: boolean } | null, configFallback: true };
+  // 6a: mongo record wins over a stale committed file (the C-V1 core case)
+  const r1 = resolveAutoTradingState({ ...base, mongoRecord: { enabled: false, updatedAt: "2026-12-30T21:56:26Z" }, fileState: { enabled: true } });
+  check("6a mongo beats stale file (runtime toggle survives restart)", r1.enabled === false && r1.source === "mongo");
+  // 6b: no mongo record => file seed used
+  const r2 = resolveAutoTradingState({ ...base, mongoRecord: null, fileState: { enabled: false } });
+  check("6b no mongo record => file seed used (OFF seed holds)", r2.enabled === false && r2.source === "file");
+  // 6c: no mongo, no file => env
+  const r3 = resolveAutoTradingState({ ...base, mongoRecord: null, envDefault: "true" });
+  check("6c env fallback", r3.enabled === true && r3.source === "env");
+  // 6d: nothing => config fallback
+  const r4 = resolveAutoTradingState({ ...base, envDefault: undefined });
+  check("6d config fallback", r4.enabled === true && r4.source === "config");
+  // 6e: boot log names source AND value (C-V1 requirement)
+  const log = formatBootLog(r1);
+  check("6e boot log names source and value", log.includes("OFF") && log.includes("mongo"));
+  // 6f: runtime toggle ON persists via mongo even though committed seed says OFF
+  const r5 = resolveAutoTradingState({ ...base, mongoRecord: { enabled: true }, fileState: { enabled: false } });
+  check("6f runtime ON survives a deploy with OFF seed", r5.enabled === true && r5.source === "mongo");
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
