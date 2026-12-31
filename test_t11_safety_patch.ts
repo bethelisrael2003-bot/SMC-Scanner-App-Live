@@ -16,7 +16,7 @@ import {
   MIN_LOT,
 } from "./riskGuards";
 import { canExecuteOrders, BOOT_DEFAULT_ENABLED } from "./autoTradingState";
-import { evaluateExnessRisk } from "./exnessAdapter";
+import { evaluateExnessRisk, ExnessBrokerAdapter } from "./exnessAdapter";
 import { planDecWindowBoot, isDecWindowRow } from "./decWindowPolicy";
 import { resolveAutoTradingState, formatBootLog } from "./autoTradingState";
 
@@ -195,6 +195,19 @@ console.log("=== T-1.1 safety patch tests ===");
     isDecWindowRow({ id: "a", timestamp: "2026-12-01T00:00:00Z" }) === true &&
     isDecWindowRow({ id: "b", timestamp: "2026-12-22T00:00:00Z" }) === false &&
     isDecWindowRow({ id: "vtrade_seed_1", timestamp: "2026-12-05T00:00:00Z" }) === false);
+}
+
+// ── 12. EXEC INSTRUMENT NAMING (stage-7 defect fix regression) ──────
+{
+  const a = new ExnessBrokerAdapter({ isCent: true, isDemo: false });
+  check("12a cent account: GBP/JPY order instrument is BASE symbol (no c suffix)", a.getInstrumentSymbol("GBP/JPY") === "GBPJPY", a.getInstrumentSymbol("GBP/JPY"));
+  check("12b cent account: EUR/USD => EURUSD", a.getInstrumentSymbol("EUR/USD") === "EURUSD");
+  check("12c cent account: XAG/USD => XAGUSD", a.getInstrumentSymbol("XAG/USD") === "XAGUSD");
+  check("12d cent account: XAU/USD => XAUUSD", a.getInstrumentSymbol("XAU/USD") === "XAUUSD");
+  const b = new ExnessBrokerAdapter({ isCent: false, isDemo: false });
+  check("12e standard account unchanged", b.getInstrumentSymbol("GBP/JPY") === "GBPJPY");
+  // pass-through documented: a caller that already holds a suffixed symbol gets it back unchanged
+  check("12f suffixed input passes through unchanged", a.getInstrumentSymbol("GBPJPYc") === "GBPJPYc");
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);

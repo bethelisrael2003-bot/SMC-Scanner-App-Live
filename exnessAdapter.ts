@@ -729,11 +729,10 @@ export class ExnessBrokerAdapter {
   }
 
   public getInstrumentSymbol(pairOrInstrument: string): string {
-    const base = APEX_TO_EXNESS_MAP[pairOrInstrument] || pairOrInstrument.replace("/", "");
-    if (this.isCent && !base.endsWith("c") && EXNESS_INSTRUMENT_SPECS[`${base}c`]) {
-      return `${base}c`;
-    }
-    return base;
+    // FIX (stage-7, 2026-12-31): this broker account trades BASE symbols on the
+    // cent account (broker deal history: EURUSD/GBPJPY/XAGUSD/XAUUSD — no "c").
+    // The 7320c0b cent-suffix logic made every order fail 404 MARKET_INSTRUMENT_NOT_FOUND.
+    return APEX_TO_EXNESS_MAP[pairOrInstrument] || pairOrInstrument.replace("/", "");
   }
 
   public getCredentialsStatus(): {
@@ -1325,7 +1324,7 @@ export class ExnessBrokerAdapter {
     takeProfitPrice?: number;
     instrument?: string;
   }): Promise<boolean> {
-    const cleanInstrument = params.instrument ? this.getInstrumentSymbol(params.instrument) : (this.isCent ? "EURUSDc" : "EURUSD");
+    const cleanInstrument = params.instrument ? this.getInstrumentSymbol(params.instrument) : "EURUSD";
     const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument] || { pointDigits: 5 };
 
     if (!this.config.isDemo) {
