@@ -793,6 +793,13 @@ export class ExnessBrokerAdapter {
   private isCent = false;
 
   private simPositions: ExnessPosition[] = [];
+  // QA D1: simulated cash balance = seed deposit + realized simulated deal profit.
+  // Seed mirrors the repo convention: 1200.00 (cent/USC) or 12.00 (standard/USD).
+  private getSimBalance(): number {
+    const seed = this.isCent ? 1200.0 : 12.0;
+    const realized = this.simDeals.reduce((s, d) => s + (Number(d.profit) || 0), 0);
+    return Number((seed + realized).toFixed(2));
+  }
   private simOrders: ExnessOrder[] = [];
   private simDeals: ExnessDeal[] = [];
 
@@ -967,6 +974,28 @@ export class ExnessBrokerAdapter {
    * Fetches account details and balances.
    */
   public async getAccount(): Promise<ExnessAccount> {
+    // QA D1 (simulation fallback completeness): openMarketPosition/closePosition/getDealsHistory
+    // already simulate without credentials; getAccount/getSnapshot used to throw. The adapter's
+    // advertised zero-credential simulation mode now covers account state too — every read
+    // returns SIMULATED data flagged isSimulated:true. The live path (credentials present,
+    // isSimulationMode=false) is unchanged and still fails closed on HTTP errors.
+    if (this.isSimulationMode) {
+      const bal = this.getSimBalance();
+      const equity = Number((bal + this.simPositions.reduce((s, p) => s + (p.upl || 0), 0)).toFixed(2));
+      return {
+        accountId: "SIM-" + (this.config.accountId || "0000"),
+        currency: this.isCent ? "USC" : "USD",
+        leverage: "1:2000",
+        accountName: "Simulation (no credentials)",
+        balance: bal,
+        equity,
+        usedMargin: 0,
+        freeMargin: equity,
+        tradeMode: "trading_enabled",
+        isDemo: true,
+        isSimulated: true,
+      };
+    }
     if (!this.config.apiKey || !this.config.accountId || !this.privateKeyObj) {
       throw new Error("Exness credentials are incomplete or invalid. Please check your API Key, Private Key, and Account ID.");
     }
@@ -1069,7 +1098,21 @@ export class ExnessBrokerAdapter {
     accountState: { balance: number; equity: number; usedMargin: number; freeMargin: number };
     positions: ExnessPosition[];
     orders: ExnessOrder[];
+    isSimulated?: boolean;
   }> {
+    // QA D1: simulation fallback — mirrors openMarketPosition()/closePosition(). Zero-credential
+    // runs (demo rehearsal, isolated tests) now get a coherent simulated snapshot instead of a
+    // throw. Marked isSimulated:true so callers can tell simulated state from broker truth.
+    if (this.isSimulationMode) {
+      const bal = this.getSimBalance();
+      const equity = Number((bal + this.simPositions.reduce((s, p) => s + (p.upl || 0), 0)).toFixed(2));
+      return {
+        accountState: { balance: bal, equity, usedMargin: 0, freeMargin: equity },
+        positions: this.simPositions.map((p) => ({ ...p, isSimulated: true })),
+        orders: [],
+        isSimulated: true,
+      };
+    }
     if (!this.config.apiKey || !this.config.accountId || !this.privateKeyObj) {
       throw new Error("Exness credentials are incomplete or invalid. Please check your API Key, Private Key, and Account ID.");
     }

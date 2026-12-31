@@ -926,6 +926,8 @@ let lastAcceptedEquityUSC: number | null = null;
 async function getLiveEquityUSC(): Promise<number | null> {
   try {
     const acct = await exnessAdapter.getAccount();
+    // QA D1: a simulated account reading must not update the plausibility baseline
+    if ((acct as any)?.isSimulated) return null;
     const eq = Number(acct?.equity);
     const bal = Number(acct?.balance);
     const candidate = (isFinite(eq) && eq > 0) ? eq : ((isFinite(bal) && bal > 0) ? bal : NaN);
@@ -1033,6 +1035,12 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     let exnSnapshot: { positions: any[] };
     try {
       exnSnapshot = await exnessAdapter.getSnapshot() as any;
+      // QA D1: a SIMULATED snapshot (zero-credential fallback) is not broker truth and must
+      // never satisfy the GUARD 1 fail-closed read — keep blocking exactly as before.
+      if (exnSnapshot && (exnSnapshot as any).isSimulated) {
+        console.log(`[EXNESS EXECUTION] Blocked (fail-closed): snapshot is SIMULATED (no broker credentials) — not broker truth`);
+        return { success: false, reason: "Fail-closed: broker positions unavailable (simulated)" };
+      }
     } catch (snapErr: any) {
       console.log(`[EXNESS EXECUTION] Blocked (fail-closed): cannot read broker positions: ${snapErr?.message}`);
       return { success: false, reason: "Fail-closed: broker positions unavailable" };
