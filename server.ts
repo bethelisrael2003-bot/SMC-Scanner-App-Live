@@ -3509,6 +3509,32 @@ const tradeSchema = new mongoose.Schema({
   nearSlTested: Boolean,
   nearTpReached: Boolean,
   peakProgressToTp: Number,
+  /* ── P1 schema completion (2026-12-31): mongoose strict mode silently DROPS any
+   * field not declared here. These were set in code but never persisted, proven by
+   * a live read: 1/84 closed rows had dealReference (the one closed after last boot)
+   * and brokerBreakdown counted the same 83 exness rows as "capital" too because
+   * `broker` was stripped — the filter `!t.broker || t.broker === "capital"` matched
+   * every row with broker=undefined. Declaring them fixes identity, attribution,
+   * cash-PnL, and every audit (voided/voidReason/voidEvidence) across restarts. */
+  dealReference: String,
+  isLiveOnBroker: Boolean,
+  broker: String,
+  size: Number,
+  unitLabel: String,
+  rawR: Number,
+  closedBy: String,
+  bidAtClose: Number,
+  askAtClose: Number,
+  realBrokerCashPnl: Number,
+  dollarPnl: Number,
+  missingBrokerTicks: Number,
+  /* ── repair/audit fields (REV-051/REV-056) — must survive persistence ── */
+  voided: Boolean,
+  voidReason: String,
+  voidedAt: String,
+  voidEvidence: mongoose.Schema.Types.Mixed,
+  identityResolvedFrom: mongoose.Schema.Types.Mixed,
+  phantomCloseReverted: Boolean,
 }, { minimize: false });
 
 const signalSchema = new mongoose.Schema({
@@ -4818,6 +4844,26 @@ async function hydrateMemoryFromDatabase() {
     ]);
     const dec21EndMs = new Date("2026-12-21T23:59:59Z").getTime();
     const cleanDbTradesRaw = (dbTrades || []).map((t: any) => ({ ...t, _id: undefined, __v: undefined }));
+    // P1 schema-completion self-heal (2026-12-31): mongoose strict mode had stripped
+    // broker/dealReference (and other undeclared fields) from every persisted Trade —
+    // evidence: 1/84 closed rows carried dealReference (the only one closed after the
+    // last boot), and brokerBreakdown counted the same 83 exness rows in BOTH the
+    // exness and capital buckets (filter `!t.broker || t.broker === "capital"` matched
+    // every stripped row). The record id encodes the broker authoritatively, so heal
+    // legacy rows on hydrate; the next saveTrades() persists them under the fixed schema.
+    let brokerHealed = 0;
+    for (const t of cleanDbTradesRaw as any[]) {
+      const id = String(t.id || "");
+      if (!t.broker) {
+        if (id.startsWith("vtrade_exn_")) { t.broker = "exness"; brokerHealed++; }
+        else if (id.startsWith("vtrade_cap_")) { t.broker = "capital"; brokerHealed++; }
+      }
+      if (!t.dealReference) {
+        const m = id.match(/^vtrade_(?:exn|cap)_(.+)$/);
+        if (m) t.dealReference = m[1];
+      }
+    }
+    if (brokerHealed > 0) console.log(`[P1 SCHEMA HEAL] backfilled broker on ${brokerHealed} legacy rows from id prefix (strict-mode stripped field)`);
     // HOTFIX 2026-12-31 (ledger write race): heal duplicate-id rows persisted by the
     // saveTrades() race (live incident at 15:27Z: 184 rows for 89 unique ids; every
     // closed row ×2, vtrade_exn_977658 ×12 with conflicting content). Keep ONE row per
@@ -7768,7 +7814,11 @@ app.get("/api/performance/stats", async (req, res) => {
     const exnessWinRate = exnessClosed.length > 0 ? Number(((exnessWins / exnessClosed.length) * 100).toFixed(1)) : 0;
 
     // Capital Closed Trades (Legacy Archived)
-    const capitalClosed = allClosedTrades.filter((t) => !t.broker || t.broker === "capital");
+    // P1 (2026-12-31): `!t.broker` also matched exness rows whose broker field was
+    // stripped by mongoose strict mode (83 of 84 closed rows in the 14:5xZ read), so
+    // the same rows were counted in BOTH buckets. The id prefix is authoritative:
+    // a vtrade_exn_ row is exness regardless of what the broker field says.
+    const capitalClosed = allClosedTrades.filter((t) => (!t.broker || t.broker === "capital") && !String(t.id).startsWith("vtrade_exn_"));
     const capitalWins = capitalClosed.filter((t) => t.status === "Closed - WIN").length;
     const capitalLosses = capitalClosed.filter((t) => t.status === "Closed - LOSS").length;
 
@@ -7904,7 +7954,7 @@ app.get("/api/performance/analytics", async (req, res) => {
 
     // ── 1. Capital.com Analytics (104 Historical Closed Trades Preserved) ──
     const capClosedTrades = cleanTrades.filter(
-      (t) => (!t.broker || t.broker === "capital" || !String(t.id).startsWith("vtrade_exn_")) && t.status && t.status.startsWith("Closed")
+      (t) => (!t.broker || t.broker === "capital") && !String(t.id).startsWith("vtrade_exn_") && t.status && t.status.startsWith("Closed")
     );
     const sortedCapClosed = [...capClosedTrades].sort((a, b) => {
       const tA = a.closeTimestamp ? new Date(a.closeTimestamp).getTime() : 0;

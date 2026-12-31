@@ -19,6 +19,7 @@ set -u
 SUITES=(
   test_p0_hydration_types
   test_ledger_dedupe_hotfix
+  test_p1_schema_fields
   test_rr_policy
   test_ledger_sync_fix
   test_t11_safety_patch
