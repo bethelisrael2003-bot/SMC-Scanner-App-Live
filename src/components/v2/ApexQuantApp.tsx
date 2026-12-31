@@ -45,7 +45,8 @@ import { SignalIntelligenceView } from "./views/SignalIntelligenceView";
 import { LivePositionWorkstationView } from "./views/LivePositionWorkstationView";
 import { AdvancedChartRoomView } from "./views/AdvancedChartRoomView";
 import { Card, Badge, Button, formatUSD, formatPairPrice } from "./ui";
-import { adminFetch } from "../../adminAuth";
+import { adminFetch, ensureAdminSecret } from "../../adminAuth";
+import { isBalanceHidden, BALANCE_HIDDEN_SHORT, BALANCE_HIDDEN_LABEL } from "./balanceVisibility";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "https://smc-scanner-backend.onrender.com";
 
@@ -506,12 +507,24 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
     setTimeout(() => setCopiedTradeId(null), 2500);
   };
 
-  const brokerBaselineDeposit = capitalStatus?.startingDeposit ?? 1200.00;
-  const liveBalance = capitalStatus?.balance ?? 1200.00;
-  const liveEquity = capitalStatus?.equity ?? liveBalance;
-  const liveFloatingPnl = capitalStatus?.profitLoss ?? Number((liveEquity - liveBalance).toFixed(2));
-  const balanceDelta = Number((liveBalance - brokerBaselineDeposit).toFixed(2));
-  const equityDelta = Number((liveEquity - brokerBaselineDeposit).toFixed(2));
+  // D18 (REV-088): hidden-aware money state. After SEC-002 read-auth (boot 15) the
+  // anonymous /api/capital/status tier is redacted — no balance/equity/startingDeposit.
+  // NEVER substitute a plausible number for a missing balance: when redacted (or not
+  // yet loaded) we hold null and every money display renders an explicit hidden state.
+  const balanceHidden = isBalanceHidden(capitalStatus);
+  const brokerBaselineDeposit: number | null = balanceHidden ? null : (typeof capitalStatus?.startingDeposit === "number" ? capitalStatus.startingDeposit : null);
+  const liveBalance: number | null = balanceHidden ? null : (typeof capitalStatus?.balance === "number" ? capitalStatus.balance : null);
+  const liveEquity: number | null = balanceHidden ? null : (typeof capitalStatus?.equity === "number" ? capitalStatus.equity : liveBalance);
+  const liveFloatingPnl = balanceHidden ? null : (typeof capitalStatus?.profitLoss === "number" ? capitalStatus.profitLoss : (liveEquity != null && liveBalance != null ? Number((liveEquity - liveBalance).toFixed(2)) : null));
+  const balanceDelta: number | null = liveBalance != null && brokerBaselineDeposit != null ? Number((liveBalance - brokerBaselineDeposit).toFixed(2)) : null;
+  const equityDelta: number | null = liveEquity != null && brokerBaselineDeposit != null ? Number((liveEquity - brokerBaselineDeposit).toFixed(2)) : null;
+
+  // REV-088 §5.2: visible owner-login affordance — prompts once, stores the secret,
+  // then refetches so the admin tier (real balances) replaces the hidden state.
+  const handleOwnerLogin = async () => {
+    ensureAdminSecret();
+    await fetchBrokerStatus();
+  };
 
   return (
     <div className="min-h-screen bg-[#080B10] text-zinc-100 flex flex-col font-sans select-none pb-36">
@@ -552,19 +565,37 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
             <span className="text-zinc-300 font-medium">{watTime || "WAT"}</span>
           </div>
 
-          {/* Account Balance Chip (Responsive & Compact) */}
+          {/* Account Balance Chip (Responsive & Compact) — D18: hidden state when redacted */}
+          {balanceHidden ? (
+            <button
+              onClick={handleOwnerLogin}
+              className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-zinc-900 border border-amber-500/40 font-mono text-[11px] sm:text-xs whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-800 transition-colors"
+              title={BALANCE_HIDDEN_LABEL}
+              aria-label="Balance hidden — tap to enter owner login"
+            >
+              <Lock className="w-3 h-3 text-amber-400 shrink-0" />
+              <span className="text-zinc-400 text-[9px] sm:text-[10px] uppercase tracking-wider font-semibold">
+                EQUITY
+              </span>
+              <span className="font-bold text-amber-300">{BALANCE_HIDDEN_SHORT}</span>
+              <span className="text-[9px] text-zinc-400 hidden sm:inline">· Owner login</span>
+            </button>
+          ) : (
           <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 font-mono text-[11px] sm:text-xs whitespace-nowrap shrink-0">
             <span className="text-zinc-400 text-[9px] sm:text-[10px] uppercase tracking-wider font-semibold">
               EQUITY
             </span>
             <span className="font-bold text-white tabular-nums">
-              {liveEquity.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} <span className="text-[9px] sm:text-[10px] text-zinc-400 font-normal">USC</span>
+              {(liveEquity ?? 0).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} <span className="text-[9px] sm:text-[10px] text-zinc-400 font-normal">USC</span>
             </span>
+            {equityDelta != null && (
             <span className={`text-[10px] sm:text-[11px] font-bold tabular-nums ml-0.5 ${equityDelta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
               ({equityDelta >= 0 ? `+${equityDelta.toFixed(1)}` : `-${Math.abs(equityDelta).toFixed(1)}`}
               <span className="hidden sm:inline text-[9px] font-medium opacity-90"> USC · {equityDelta >= 0 ? `+$${(equityDelta / 100).toFixed(2)}` : `-$${(Math.abs(equityDelta) / 100).toFixed(2)}`}</span>)
             </span>
+            )}
           </div>
+          )}
 
           {/* Quick Refresh (ALWAYS VISIBLE & ANCHORED) */}
           <button
@@ -644,17 +675,34 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <div className="p-2.5 rounded-xl bg-[#111721] border border-[#1A222F] space-y-1">
                 <span className="text-[10px] text-zinc-500 uppercase block font-bold">Account Cash Balance</span>
-                <div className="flex items-baseline gap-1.5 flex-wrap">
-                  <span className="font-bold text-white text-sm block tabular-nums">
-                    {formatUSD(liveBalance)}
-                  </span>
-                  <span className={`text-xs font-bold tabular-nums ${balanceDelta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                    {balanceDelta >= 0 ? `+${formatUSD(balanceDelta)}` : `-${formatUSD(Math.abs(balanceDelta))}`}
-                  </span>
-                </div>
-                <span className="text-[10px] text-zinc-500 block truncate">
-                  {balanceDelta >= 0 ? `+$${(balanceDelta / 100).toFixed(2)} Net Gain` : `-$${(Math.abs(balanceDelta) / 100).toFixed(2)} Drawdown`} (Base: {formatUSD(brokerBaselineDeposit)})
-                </span>
+                {balanceHidden || liveBalance == null ? (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="font-bold text-amber-300 text-sm block">{BALANCE_HIDDEN_LABEL}</span>
+                    </div>
+                    <span className="text-[10px] text-zinc-500 block truncate">
+                      <button onClick={handleOwnerLogin} className="underline text-zinc-300 hover:text-white cursor-pointer">Owner login</button> · aggregate counts remain public
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-baseline gap-1.5 flex-wrap">
+                      <span className="font-bold text-white text-sm block tabular-nums">
+                        {formatUSD(liveBalance)}
+                      </span>
+                      {balanceDelta != null && (
+                        <span className={`text-xs font-bold tabular-nums ${balanceDelta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                          {balanceDelta >= 0 ? `+${formatUSD(balanceDelta)}` : `-${formatUSD(Math.abs(balanceDelta))}`}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-zinc-500 block truncate">
+                      {balanceDelta != null ? (balanceDelta >= 0 ? `+$${(balanceDelta / 100).toFixed(2)} Net Gain` : `-$${(Math.abs(balanceDelta) / 100).toFixed(2)} Drawdown`) : "Baseline unavailable"}
+                      {brokerBaselineDeposit != null ? ` (Base: ${formatUSD(brokerBaselineDeposit)})` : ""}
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="p-2.5 rounded-xl bg-[#111721] border border-[#1A222F] space-y-1">
@@ -732,8 +780,9 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
         <div className={activeTab === "analytics" && viewStack.length === 0 ? "space-y-4" : "hidden"}>
           {(() => {
             const currentAnalytics = performanceAnalytics?.exness || performanceAnalytics;
-            const analyticsBalance = capitalStatus?.balance ?? 1200.00;
-            const analyticsBaseline = capitalStatus?.startingDeposit ?? 1200.00;
+            // D18: pass null when redacted — AnalyticsDashboard renders an explicit hidden state
+            const analyticsBalance: number | null = balanceHidden ? null : (typeof capitalStatus?.balance === "number" ? capitalStatus.balance : null);
+            const analyticsBaseline: number | null = balanceHidden ? null : (typeof capitalStatus?.startingDeposit === "number" ? capitalStatus.startingDeposit : null);
             const analyticsWinRate = performanceStats?.winRate ?? 0;
             const analyticsWins = performanceStats?.totalWins ?? 0;
             const analyticsLosses = performanceStats?.totalLosses ?? 0;
@@ -761,6 +810,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
                 <TradeHistory
                   trades={analyticsTrades}
                   onSelectTrade={(tradeId) => pushView({ type: "trade_detail", tradeId })}
+                  startingDeposit={analyticsBaseline}
                 />
               </>
             );
@@ -785,7 +835,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
             profiles={DEDICATED_PROFILES}
             selectedIndex={selectedPairIndex}
             onSelectIndex={setSelectedPairIndex}
-            accountBalance={liveBalance}
+            accountBalance={liveBalance ?? undefined}
           />
         </div>
 
@@ -794,8 +844,8 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
         {/* ========================================================== */}
         <div className={activeTab === "settings" && viewStack.length === 0 ? "space-y-4" : "hidden"}>
           <SettingsDashboard
-            brokerAccount={capitalStatus?.accountId ? `#${capitalStatus.accountId}` : "#11001126925"}
-            brokerBalance={liveBalance}
+            brokerAccount={capitalStatus?.accountId ? `#${capitalStatus.accountId}` : "—"}
+            brokerBalance={liveBalance ?? undefined}
             autoTradingEnabled={capitalStatus?.autoTradingEnabled ?? true}
             onToggleAutoTrading={toggleAutoTrading}
             spreadArmorPairs={spreadArmorData?.pairs || []}
@@ -933,7 +983,7 @@ export function ApexQuantApp({ onSwitchToClassic }: { onSwitchToClassic?: () => 
                     confluenceData={confluenceData}
                     spreadArmorData={spreadArmorData}
                     economicEvents={economicEvents}
-                    accountBalance={liveBalance}
+                    accountBalance={liveBalance ?? undefined}
                     onClosePosition={closeCapitalTrade}
                     onUpdateStop={moveTradeToBreakeven}
                     onBack={() => window.history.back()}

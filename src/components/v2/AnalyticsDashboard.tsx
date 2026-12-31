@@ -1,3 +1,4 @@
+import { BALANCE_HIDDEN_SHORT } from "./balanceVisibility";
 import React, { useState, useMemo } from "react";
 import {
   TrendingUp,
@@ -47,8 +48,9 @@ export interface PairStatItem {
 }
 
 export interface AnalyticsDashboardProps {
-  currentBalance: number;
-  baselineDeposit?: number;
+  /** D18: null when the status tier is redacted (no balance disclosure to anon callers). */
+  currentBalance: number | null;
+  baselineDeposit?: number | null;
   winRate: number;
   totalWins: number;
   totalLosses: number;
@@ -61,7 +63,7 @@ export interface AnalyticsDashboardProps {
 
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   currentBalance,
-  baselineDeposit = 12.00,
+  baselineDeposit = null,
   winRate,
   totalWins,
   totalLosses,
@@ -76,8 +78,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     equityCurve.length > 0 ? equityCurve.length - 1 : 0
   );
 
-  const balanceDelta = currentBalance - baselineDeposit;
-  const isNetProfit = balanceDelta >= 0;
+  // D18: never fabricate — delta exists only when both numbers are real
+  const balanceHidden = currentBalance == null;
+  const balanceDelta = currentBalance != null && baselineDeposit != null ? currentBalance - baselineDeposit : null;
+  const isNetProfit = balanceDelta != null && balanceDelta >= 0;
 
   // Filtered equity points based on date range
   const displayCurve = useMemo(() => {
@@ -109,8 +113,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     }
 
     const balances = displayCurve.map((p) => p.balance);
-    const minBal = Math.min(baselineDeposit - 200, ...balances);
-    const maxBal = Math.max(baselineDeposit + 200, ...balances);
+    const baselineRef = baselineDeposit ?? (balances.length > 0 ? balances[0] : 0);
+    const minBal = Math.min(baselineRef - 200, ...balances);
+    const maxBal = Math.max(baselineRef + 200, ...balances);
     const span = Math.max(1, maxBal - minBal);
 
     const getY = (bal: number) => {
@@ -118,7 +123,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       return chartHeight - paddingY - normalized * (chartHeight - 2 * paddingY);
     };
 
-    const bY = getY(baselineDeposit);
+    const bY = baselineDeposit != null ? getY(baselineDeposit) : null;
 
     const pts = displayCurve.map((p, idx) => {
       const x = (idx / Math.max(1, displayCurve.length - 1)) * chartWidth;
@@ -144,7 +149,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <Badge variant="success" size="xs">Live Execution</Badge>
-          <span className="text-[10px] text-zinc-400 font-mono">1,200 USC Baseline</span>
+          <span className="text-[10px] text-zinc-400 font-mono">
+            {baselineDeposit != null ? `${formatUSD(baselineDeposit)} Baseline` : "Baseline hidden — owner login required"}
+          </span>
         </div>
       </div>
 
@@ -152,15 +159,23 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <MetricCard
           label="Exness Cent Balance"
-          value={formatUSD(currentBalance)}
+          value={balanceHidden ? BALANCE_HIDDEN_SHORT : formatUSD(currentBalance)}
           subValue={
-            isNetProfit
-              ? `+${formatUSD(balanceDelta)} Net Gain`
-              : `${formatUSD(balanceDelta)} Baseline`
+            balanceHidden
+              ? "Owner login required"
+              : balanceDelta != null
+                ? (isNetProfit ? `+${formatUSD(balanceDelta)} Net Gain` : `${formatUSD(balanceDelta)} Baseline`)
+                : undefined
           }
-          status={isNetProfit ? "positive" : "negative"}
+          status={balanceHidden ? "neutral" : isNetProfit ? "positive" : "negative"}
           icon={<DollarSign className="w-4 h-4 text-emerald-400" />}
-          hint={`Deposit: ${formatUSD(baselineDeposit)} | Free Margin: 100%`}
+          hint={
+            balanceHidden
+              ? "Aggregate statistics remain public"
+              : baselineDeposit != null
+                ? `Deposit: ${formatUSD(baselineDeposit)} | Free Margin: 100%`
+                : "Free Margin: 100%"
+          }
         />
 
         <MetricCard
@@ -239,16 +254,18 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             <line x1="0" y1="70" x2={chartWidth} y2="70" stroke="#1E2633" strokeDasharray="3 3" />
             <line x1="0" y1="110" x2={chartWidth} y2="110" stroke="#1E2633" strokeDasharray="3 3" />
 
-            {/* Baseline $11,000 Level */}
-            <line
-              x1="0"
-              y1={baselineY}
-              x2={chartWidth}
-              y2={baselineY}
-              stroke="#3F3F46"
-              strokeWidth="1"
-              strokeDasharray="2 2"
-            />
+            {/* Baseline level (only when a real baseline is available — D18) */}
+            {baselineY != null && (
+              <line
+                x1="0"
+                y1={baselineY}
+                x2={chartWidth}
+                y2={baselineY}
+                stroke="#3F3F46"
+                strokeWidth="1"
+                strokeDasharray="2 2"
+              />
+            )}
 
             {/* Area Fill */}
             {areaString && (
@@ -296,7 +313,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           <span>
             Balance:{" "}
             <strong className="text-emerald-400">
-              {Number(activePoint?.balance ?? currentBalance).toFixed(2)} USC (${((activePoint?.balance ?? currentBalance) / 100).toFixed(2)})
+              {activePoint?.balance != null
+                ? `${Number(activePoint.balance).toFixed(2)} USC ($${(Number(activePoint.balance) / 100).toFixed(2)})`
+                : currentBalance != null
+                  ? `${Number(currentBalance).toFixed(2)} USC ($${(Number(currentBalance) / 100).toFixed(2)})`
+                  : BALANCE_HIDDEN_SHORT}
             </strong>
           </span>
           {activePoint?.r != null && (

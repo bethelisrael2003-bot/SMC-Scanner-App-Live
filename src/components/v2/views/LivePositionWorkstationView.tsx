@@ -15,6 +15,7 @@
  * - Raw broker entry and stop levels remain visible and clearly distinguished from classification.
  */
 
+import { BALANCE_HIDDEN_LABEL } from "../balanceVisibility";
 import React, { useState, useMemo, useEffect } from "react";
 import {
   ChevronLeft,
@@ -70,7 +71,8 @@ export interface LivePositionWorkstationProps {
   confluenceData: any;
   spreadArmorData: any;
   economicEvents: any;
-  accountBalance?: number;
+  /** D18: undefined when the status tier is redacted — account cash renders hidden, not a number. */
+  accountBalance?: number | null;
   onClosePosition: (dealId: string) => Promise<void>;
   onUpdateStop: (dealId: string, entryPrice: number, profitLevel?: number) => Promise<void>;
   onBack: () => void;
@@ -251,7 +253,7 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
   confluenceData,
   spreadArmorData,
   economicEvents,
-  accountBalance = 10873.67,
+  accountBalance = null,
   onClosePosition,
   onUpdateStop,
   onBack,
@@ -474,7 +476,7 @@ export const LivePositionWorkstationView: React.FC<LivePositionWorkstationProps>
             <div className="p-3 rounded-xl bg-[#111721] border border-[#1A222F]">
               <span className="text-[10px] text-zinc-500 uppercase block font-bold">Account Cash Balance</span>
               <span className="text-sm font-bold text-white mt-1 block tabular-nums">
-                {formatUSD(accountBalance)}
+                {accountBalance != null ? formatUSD(accountBalance) : BALANCE_HIDDEN_LABEL}
               </span>
               <span className="text-[10px] text-zinc-500 font-sans block mt-0.5">
                 Authoritative balance from broker

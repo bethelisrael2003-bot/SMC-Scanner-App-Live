@@ -1,3 +1,4 @@
+import { BALANCE_HIDDEN_SHORT } from "./balanceVisibility";
 import React, { useState, useMemo } from "react";
 import {
   Calculator,
@@ -26,14 +27,15 @@ export interface PositionSizerProps {
   profiles: SizerPairProfile[];
   selectedIndex: number;
   onSelectIndex: (index: number) => void;
-  accountBalance?: number;
+  /** D18: undefined when redacted — risk % renders a hidden state, never a fabricated portfolio. */
+  accountBalance?: number | null;
 }
 
 export const PositionSizer: React.FC<PositionSizerProps> = ({
   profiles,
   selectedIndex,
   onSelectIndex,
-  accountBalance = 500.0,
+  accountBalance = null,
 }) => {
   const [targetRiskUsd, setTargetRiskUsd] = useState<number>(25.0);
   const [slPips, setSlPips] = useState<number>(profiles[selectedIndex]?.defaultSl || 30.0);
@@ -73,7 +75,8 @@ export const PositionSizer: React.FC<PositionSizerProps> = ({
     }
 
     const unitLabel = activeProfile.pair.includes("XAU") || activeProfile.pair.includes("XAG") ? "Troy Oz" : "Units";
-    const accountRiskPct = (targetRiskUsd / (accountBalance || 500.0)) * 100;
+    // D18: no fabricated 500.0 fallback portfolio — null means unavailable
+    const accountRiskPct = accountBalance != null && accountBalance > 0 ? (targetRiskUsd / accountBalance) * 100 : null;
 
     return {
       units,
@@ -258,7 +261,7 @@ export const PositionSizer: React.FC<PositionSizerProps> = ({
               Account Equity Risk
             </span>
             <span className="text-sm font-bold text-cyan-400">
-              {calculation.accountRiskPct.toFixed(2)}% of Portfolio
+              {calculation.accountRiskPct != null ? `${calculation.accountRiskPct.toFixed(2)}% of Portfolio` : BALANCE_HIDDEN_SHORT}
             </span>
           </div>
         </div>

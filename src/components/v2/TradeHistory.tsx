@@ -1,3 +1,4 @@
+import { BALANCE_HIDDEN_SHORT } from "./balanceVisibility";
 import React, { useState, useMemo } from "react";
 import {
   Search,
@@ -50,6 +51,9 @@ export interface TradeRecord {
 export interface TradeHistoryProps {
   trades: TradeRecord[];
   onSelectTrade?: (tradeId: string) => void;
+  /** D18: the account starting deposit — undefined when the tier is redacted; the footer
+   *  then shows realized cash only and never a fabricated "1,200 → balance" line. */
+  startingDeposit?: number | null;
 }
 
 /** Formats cash values with explicit + or - sign and units (e.g. +61.29 USC) */
@@ -141,7 +145,7 @@ function formatTimeUtc(isoString?: string): string {
   }
 }
 
-export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrade }) => {
+export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrade, startingDeposit = null }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPairFilter, setSelectedPairFilter] = useState("ALL");
   const [selectedOutcomeFilter, setSelectedOutcomeFilter] = useState("ALL");
@@ -351,10 +355,22 @@ export const TradeHistory: React.FC<TradeHistoryProps> = ({ trades, onSelectTrad
           </div>
 
           <div className="text-zinc-400 font-mono text-[10px]">
-            Starting: <span className="text-zinc-300 font-semibold">1,200.00 USC</span> → Balance:{" "}
-            <span className={brokerNetStats.isPositive ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
-              {(1200 + brokerNetStats.totalCash).toFixed(2)} USC
-            </span>
+            {startingDeposit != null ? (
+              <>
+                Starting: <span className="text-zinc-300 font-semibold">{startingDeposit.toFixed(2)} USC</span> → Balance:{" "}
+                <span className={brokerNetStats.isPositive ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                  {(startingDeposit + brokerNetStats.totalCash).toFixed(2)} USC
+                </span>
+              </>
+            ) : (
+              <>
+                Net realized:{" "}
+                <span className={brokerNetStats.isPositive ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                  {brokerNetStats.totalCash.toFixed(2)} USC
+                </span>{" "}
+                · balance {BALANCE_HIDDEN_SHORT.toLowerCase()} — owner login required
+              </>
+            )}
           </div>
         </div>
       </div>

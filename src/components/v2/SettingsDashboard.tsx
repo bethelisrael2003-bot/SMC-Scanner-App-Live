@@ -1,3 +1,4 @@
+import { BALANCE_HIDDEN_LABEL } from "./balanceVisibility";
 import React, { useState } from "react";
 import {
   Settings,
@@ -28,7 +29,8 @@ export interface SpreadArmorPair {
 
 export interface SettingsDashboardProps {
   brokerAccount?: string;
-  brokerBalance?: number;
+  /** D18: undefined/null when redacted — Settings must show a hidden state, never a fabricated number. */
+  brokerBalance?: number | null;
   autoTradingEnabled?: boolean;
   onToggleAutoTrading?: () => Promise<void>;
   spreadArmorPairs: SpreadArmorPair[];
@@ -39,8 +41,8 @@ export interface SettingsDashboardProps {
 }
 
 export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
-  brokerAccount = "#11001126925",
-  brokerBalance = 898.96,
+  brokerAccount = "—",
+  brokerBalance = null,
   autoTradingEnabled = true,
   onToggleAutoTrading,
   spreadArmorPairs,
@@ -112,8 +114,17 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
 
           <div className="p-3 rounded-xl bg-[#111721] border border-[#1A222F]">
             <span className="text-[10px] text-zinc-500 uppercase block">Verified Live Equity</span>
-            <span className="text-sm font-bold text-emerald-400 mt-0.5 block">{formatUSD(brokerBalance)}</span>
-            <span className="text-[10px] text-zinc-400 mt-1 block">USC / USD Account Currency</span>
+            {brokerBalance == null ? (
+              <>
+                <span className="text-sm font-bold text-amber-300 mt-0.5 block">{BALANCE_HIDDEN_LABEL}</span>
+                <span className="text-[10px] text-zinc-400 mt-1 block">Aggregate counts remain public</span>
+              </>
+            ) : (
+              <>
+                <span className="text-sm font-bold text-emerald-400 mt-0.5 block">{formatUSD(brokerBalance)}</span>
+                <span className="text-[10px] text-zinc-400 mt-1 block">USC / USD Account Currency</span>
+              </>
+            )}
           </div>
         </div>
 
