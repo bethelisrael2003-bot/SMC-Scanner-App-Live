@@ -7704,6 +7704,8 @@ app.use([
   "/api/broker/close-position",
   "/api/capital/update-stop",
   "/api/broker/update-stop",
+  "/api/capital/kill-switch",
+  "/api/broker/kill-switch",
 ], adminLimiter);
 
 app.post("/api/device/register", deviceRegisterLimiter, async (req, res) => {
@@ -10894,6 +10896,122 @@ app.post(["/api/capital/update-stop", "/api/broker/update-stop"], async (req, re
   if (!requireAdmin(req, res)) return;
   const { dealId, newStopLevel, profitLevel, instrument } = req.body;
   if (!dealId || typeof newStopLevel !== "number") return res.status(400).json({ error: "Missing dealId or newStopLevel" });
+
+// ── KILL SWITCH (REV-062 §45: flatten-all + disable auto, admin-gated) ───────
+// Owner-scoped emergency stop. One admin call: (1) auto-trading OFF (in-memory gate +
+// local mirror + Mongo authoritative), (2) flatten every open position on the connected
+// broker(s) at market — Exness positions via exnessAdapter.closePosition (incl. the QA D1
+// simulation fallback), Capital-demo positions via closeCapitalPosition — and (3) a
+// persisted audit row. Safety properties:
+//  · Admin-gated (requireAdmin) + adminLimiter (/api/admin/ prefix, aliases in the M3 mount).
+//  · Two-step confirm: body.confirm must be exactly "FLATTEN_ALL" (400 otherwise);
+//    a bare POST can never fire the flatten.
+//  · Auto-trading is switched OFF FIRST, so executeDemoTrade's canExecuteOrders gate
+//    rejects any new entry while the flatten runs.
+//  · Re-entrancy guard: a second call while a flatten is running gets 409.
+//  · Partial failures never abort the rest: each close is independent; the response
+//    reports closed[] / failed[] / remainingExnessPositions for post-verification.
+//  · Audit: last 20 events persisted in Mongo (GateStat "kill-switch-audit") + logged.
+const KILL_SWITCH_CONFIRM = "FLATTEN_ALL";
+let killSwitchInFlight = false;
+
+app.post(["/api/admin/kill-switch", "/api/capital/kill-switch", "/api/broker/kill-switch"], async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  if (killSwitchInFlight) {
+    return res.status(409).json({ success: false, error: "Kill switch already in progress — retry shortly" });
+  }
+  if (req.body?.confirm !== KILL_SWITCH_CONFIRM) {
+    return res.status(400).json({ success: false, error: `Two-step confirm required: send { "confirm": "${KILL_SWITCH_CONFIRM}" }` });
+  }
+  killSwitchInFlight = true;
+  const startedAt = new Date().toISOString();
+  try {
+    // 1) Auto-trading OFF first — nothing new opens during the flatten.
+    const wasEnabled = autoTradingEnabled;
+    autoTradingEnabled = false;
+    saveAutoTradingState(false);
+    const persist = await persistAutoTradingStateMongo(false);
+
+    // 2) Flatten — Exness positions (simulation-mode positions included: the adapter's
+    // QA D1 fallback closes them, so demo rehearsals exercise the full path).
+    const closed: Array<{ venue: string; id: string; instrument?: string }> = [];
+    const failed: Array<{ venue: string; id: string; instrument?: string; error?: string }> = [];
+    try {
+      const snap = await exnessAdapter.getSnapshot();
+      for (const p of snap.positions || []) {
+        const pid = String(p.positionId || "");
+        const venue = p.isSimulated ? "exness-sim" : "exness";
+        if (!pid) { failed.push({ venue, id: "(missing)", instrument: p.instrument }); continue; }
+        try {
+          const ok = await exnessAdapter.closePosition(pid);
+          if (ok) closed.push({ venue, id: pid, instrument: p.instrument });
+          else failed.push({ venue, id: pid, instrument: p.instrument, error: "close rejected" });
+        } catch (e: any) {
+          failed.push({ venue, id: pid, instrument: p.instrument, error: e?.message || String(e) });
+        }
+      }
+    } catch (e: any) {
+      failed.push({ venue: "exness", id: "(snapshot)", error: e?.message || String(e) });
+    }
+
+    // 2b) Flatten — Capital-demo positions (when sync is active and configured).
+    if (!activeTradingConfig.disableCapitalSync && CAPITAL_API_KEY) {
+      try {
+        const capPositions = await getCapitalOpenPositions();
+        for (const cp of capPositions) {
+          const dealId = cp?.position?.dealId;
+          if (!dealId) continue;
+          try {
+            const ok = await closeCapitalPosition(dealId);
+            if (ok) closed.push({ venue: "capital", id: dealId });
+            else failed.push({ venue: "capital", id: dealId, error: "close rejected" });
+          } catch (e: any) {
+            failed.push({ venue: "capital", id: dealId, error: e?.message || String(e) });
+          }
+        }
+      } catch (e: any) {
+        failed.push({ venue: "capital", id: "(positions)", error: e?.message || String(e) });
+      }
+    }
+
+    // 3) Post-flatten verification (best-effort).
+    let remainingExnessPositions: number | null = null;
+    try {
+      const after = await exnessAdapter.getSnapshot();
+      remainingExnessPositions = (after.positions || []).length;
+    } catch { /* leave null */ }
+
+    const auditEntry = {
+      at: startedAt, completedAt: new Date().toISOString(),
+      autoTradingWasEnabled: wasEnabled, autoTradingNow: false,
+      closedCount: closed.length, failedCount: failed.length,
+      remainingExnessPositions,
+    };
+    try {
+      if (isDbReady()) {
+        const doc: any = await GateStat.findById("kill-switch-audit").lean();
+        const events: any[] = (doc?.data?.events || []).slice(-19);
+        events.push(auditEntry);
+        await GateStat.findByIdAndUpdate("kill-switch-audit", { data: { events } }, { upsert: true });
+      }
+    } catch (e: any) { console.error("[KILL SWITCH] Audit persist failed:", e?.message || e); }
+    console.log(`[KILL SWITCH] autoTrading ${wasEnabled ? "WAS ON → NOW OFF" : "was already OFF"}; closed=${closed.length} failed=${failed.length} remainingExnessPositions=${remainingExnessPositions}`, JSON.stringify({ closed, failed }));
+
+    res.json({
+      success: failed.length === 0,
+      autoTradingEnabled: false,
+      autoTradingWasEnabled: wasEnabled,
+      ...(persist.warning ? { warning: persist.warning } : {}),
+      closed, failed, remainingExnessPositions,
+      audit: auditEntry,
+      note: failed.length
+        ? "Some positions could not be closed — see failed[]; retry the kill switch."
+        : "All connected positions flattened; auto-trading OFF.",
+    });
+  } finally {
+    killSwitchInFlight = false;
+  }
+});
   let success = false;
   const isExnId = dealId.startsWith("pos_") || dealId.startsWith("exn_") || /^[0-9]{6,12}$/.test(dealId);
   if (isExnId) {
