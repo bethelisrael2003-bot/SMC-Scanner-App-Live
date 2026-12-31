@@ -63,6 +63,7 @@ import {
   isPhantomCloseFor,
   repairPhantomCloses,
 } from "./brokerSyncMatch";
+import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, MIN_RR_FLOOR } from "./rrPolicy";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { planDecWindowBoot, isDecWindowRow, DEC_WINDOW_START_ISO, DEC_WINDOW_END_ISO } from "./decWindowPolicy";
 import { evaluateKronosTrajectory } from "./kronosEngine";
@@ -1234,7 +1235,22 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     const slSpreadPadding = trade.direction === "SELL" ? (spreadPips + 1.0) * pipMultiplier : 0;
 
     const stopLevel = Number((safeSl + slSpreadPadding).toFixed(decDigits));
-    const profitLevel1 = Number((trade.tp1 + spreadOffset).toFixed(decDigits));
+    // ── OWNER DIRECTIVE (2026-12-31): every trade must be at least 1:2 ──
+    // Option "both": (a) anchor the broker take-profit at >= 2R from the ACTUAL fill
+    // (today's 977658 fill landed at 1.001R because TP1 was a price level, never a
+    // multiple of the real risk distance). Never tightens an existing >= 2R target.
+    const rrAnchor = anchorTpAtMinRr({
+      direction: trade.direction as "BUY" | "SELL",
+      entry: trade.entryPrice,
+      sl: safeSl,
+      structuralTp: trade.tp1,
+      minRr: MIN_RR_FLOOR,
+      precision: decDigits,
+    });
+    if (rrAnchor.note !== "structural TP already >= floor") {
+      console.log(`${execTag} [OWNER DIRECTIVE 1:2] TP ${trade.tp1} → ${rrAnchor.tp} (${rrAnchor.rr}R) — ${rrAnchor.note}`);
+    }
+    const profitLevel1 = Number((rrAnchor.tp + spreadOffset).toFixed(decDigits));
 
     // Compute TP2 target (at least 1:2.0R to 1:2.5R)
     const targetTp2Raw = (trade.tp2 && Math.abs(trade.tp2 - trade.entryPrice) >= 1.8 * rawStopDist)
@@ -9881,6 +9897,21 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
     // ════════════════════════════════════════════════════════════════
     if (triggerExecution && autoStateResolved && canExecuteOrders({ resolved: autoStateResolved, enabled: autoTradingEnabled }) && (confluenceGrade === "A+" || confluenceGrade === "A")) {
       try {
+        // ── OWNER DIRECTIVE (2026-12-31): every trade must be at least 1:2 ──
+        // Option "both": (b) skip setups whose own structure cannot support a 2R target.
+        // The setup's runner target (tp2) is the structural ceiling from THIS entry.
+        const rrStructure = structuralRrCheck({
+          direction: activeSetup.direction as "BUY" | "SELL",
+          entry: entryPrice,
+          sl,
+          ceiling: tp2,
+          minRr: MIN_RR_FLOOR,
+        });
+        if (!rrStructure.ok) {
+          console.log(`[OWNER DIRECTIVE 1:2] 🚫 SKIP ${pair}: ${rrStructure.reason}`);
+          execOutcome14 = { success: false, reason: `RR_STRUCTURE_GATE: ${rrStructure.reason}` };
+        } else {
+        console.log(`[OWNER DIRECTIVE 1:2] ✅ ${pair}: ${rrStructure.reason} — proceeding`);
         console.log(`[CONFLUENCE AUTO-EXEC] 🚀 Triggering automated broker execution for ${pair} (${confluenceGrade} ${activeSetup.direction} @ ${entryPrice})...`);
         const execResult = await executeCapitalDemoTrade({
           pair,
@@ -9900,6 +9931,7 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
           console.warn(`[CONFLUENCE AUTO-EXEC] ⚠️ Order not executed on ${pair}: ${execResult?.reason || "Unknown reason"}`);
           execOutcome14 = { success: false, reason: execResult?.reason || "Unknown reason" };
         }
+        } // end RR-2R gate else
       } catch (execErr: any) {
         console.error(`[CONFLUENCE AUTO-EXEC] ❌ Fatal error executing ${pair}:`, execErr?.message || execErr);
         execOutcome14 = { success: false, reason: "exception" };
