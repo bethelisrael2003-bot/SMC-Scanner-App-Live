@@ -23,6 +23,7 @@ import {
   mergeT14Counters,
   isTinyStop,
   flagTinyStop,
+  recordExecBlock,
 } from "./decisionTelemetry";
 
 let passed = 0, failed = 0;
@@ -135,6 +136,23 @@ console.log("=== T-1.4 instrumentation tests ===");
   check("7a single bits all distinct", new Set(vals).size === 8, JSON.stringify(vals));
   check("7b combined ORs", guardBitfield({ dataGuardFail: true, newsLockout: true }) === (1 | 4));
   check("7c none = 0", guardBitfield({}) === 0);
+}
+
+// 8. exec-block reason observability (REV-041 stage-7)
+{
+  const c = emptyT14Counters("t");
+  check("8a empty execBlock initialized", c.execBlock.count === 0 && c.execBlock.last === null);
+  recordExecBlock(c, "GBP/JPY", "Spread Armor: GBP/JPY live spread (6.0p) exceeds max safe threshold (9.0p).", "2026-12-31T08:16:00Z", "A");
+  recordExecBlock(c, "GBP/JPY", "Spread Armor: GBP/JPY live spread (6.0p) exceeds max safe threshold (9.0p).", "2026-12-31T08:17:00Z", "A");
+  recordExecBlock(c, "GBP/JPY", "Duplicate setup already executed today", "2026-12-31T08:18:00Z", "A");
+  check("8b count increments per block", c.execBlock.count === 3);
+  check("8c reasons aggregated", Object.keys(c.execBlock.byReason).length === 2);
+  check("8d last captures ts/pair/grade/reason", c.execBlock.last.pair === "GBP/JPY" && c.execBlock.last.reason.includes("Duplicate") && c.execBlock.last.grade === "A" && c.execBlock.last.ts === "2026-12-31T08:18:00Z");
+  const legacy: any = JSON.parse(JSON.stringify(c)); delete legacy.execBlock;
+  const m1 = mergeT14Counters(emptyT14Counters("n"), legacy, "2026-12-31T09:00:00Z");
+  check("8e legacy doc without execBlock => zero-default", m1.execBlock && m1.execBlock.count === 0);
+  const m2 = mergeT14Counters(emptyT14Counters("n"), c, "2026-12-31T09:00:00Z");
+  check("8f execBlock survives restart merge", m2.execBlock.count === 3 && m2.execBlock.last.pair === "GBP/JPY");
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);

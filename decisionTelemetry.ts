@@ -65,6 +65,8 @@ export interface T14Counters {
   };
   /** tiny-stop flags (log-only, log-only per REV-001) */
   tinyStop: { count: number; byPair: Record<string, number>; last: any };
+  /** exec-block reasons (log-only, REV-041 stage-7): counts by reason + last */
+  execBlock: { count: number; byReason: Record<string, number>; last: any };
   /** decision log */
   logStats: { lines: number; bytes: number; lastTs: string | null };
   /** restart provenance */
@@ -80,10 +82,21 @@ export function emptyT14Counters(nowIso: string): T14Counters {
     grades: {},
     feedQuality: { scans: 0, http429: 0, fetchRetries: 0, dataGuardFail: { h1: 0, m15: 0, h4: 0, h1Stale: 0 }, lastFeedAgeSec: null },
     tinyStop: { count: 0, byPair: {}, last: null },
+    execBlock: { count: 0, byReason: {}, last: null },
     logStats: { lines: 0, bytes: 0, lastTs: null },
     boots: 0,
     bootLog: [],
   };
+}
+
+/** record an exec-block reason (log-only observability, REV-041 stage-7). */
+export function recordExecBlock(c: T14Counters, pair: string, reason: string, iso: string, grade?: string): void {
+  const r = (reason || "unknown").slice(0, 160);
+  if (!c.execBlock) (c as any).execBlock = { count: 0, byReason: {}, last: null };
+  const key = `${pair} | ${r}`;
+  c.execBlock.byReason[key] = (c.execBlock.byReason[key] || 0) + 1;
+  c.execBlock.count++;
+  c.execBlock.last = { ts: iso, pair, grade: grade || null, reason: r };
 }
 
 /** record one scan outcome: exactly one reason bucket per scan (exclusive). */
@@ -206,6 +219,7 @@ export function mergeT14Counters(fresh: T14Counters, loaded: any, bootIso: strin
   out.bootLog = [...(loaded.bootLog || []), bootIso].slice(-5);
   // never lose the original `since`
   out.since = loaded.since || fresh.since;
+  if (!out.execBlock) out.execBlock = { count: 0, byReason: {}, last: null };
   return out;
 }
 

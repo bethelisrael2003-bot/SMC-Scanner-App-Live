@@ -56,7 +56,7 @@ import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { planDecWindowBoot, isDecWindowRow, DEC_WINDOW_START_ISO, DEC_WINDOW_END_ISO } from "./decWindowPolicy";
 import { evaluateKronosTrajectory } from "./kronosEngine";
 import { dailyLossBreaker, isEquityPlausible, INTERIM_RISK_CAP_PCT } from "./riskGuards";
-import { emptyT14Counters, mergeT14Counters, recordScan, classifyTerminalReason, buildDecisionRecord, initExcursion, updateExcursion, finalizeExcursion, flagTinyStop, guardBitfield, T14_SCHEMA } from "./decisionTelemetry";
+import { emptyT14Counters, mergeT14Counters, recordScan, recordExecBlock, classifyTerminalReason, buildDecisionRecord, initExcursion, updateExcursion, finalizeExcursion, flagTinyStop, guardBitfield, T14_SCHEMA } from "./decisionTelemetry";
 import type { T14Counters } from "./decisionTelemetry";
 import { BOOT_DEFAULT_ENABLED, canExecuteOrders } from "./autoTradingState";
 import type { ClosedOutcome } from "./riskGuards";
@@ -10017,7 +10017,10 @@ function t14Telemetry(pair: string, res: any, triggerExecution: boolean, balance
     // Decision-log + exclusive counters only for background scans (triggerExecution true).
     if (!triggerExecution) return;
     let code: any = classifyTerminalReason(res?.confluenceGrade || "-", res?.reasoning || "");
-    if (code === "EXECUTED" && execOutcome && !execOutcome.success) code = "EXEC_BLOCKED";
+    if (code === "EXECUTED" && execOutcome && !execOutcome.success) {
+      code = "EXEC_BLOCKED";
+      recordExecBlock(t14, pair, execOutcome.reason || "unknown", new Date().toISOString(), res?.confluenceGrade || "-");
+    }
     recordScan(t14, pair, res?.confluenceGrade || "-", code);
     const stale = t14.feedQuality.lastFeedAgeSec !== null && t14.feedQuality.lastFeedAgeSec > 15 * 60;
     const http429recent = lastHttp429At !== null && (Date.now() - lastHttp429At) < 120000;
@@ -10516,6 +10519,7 @@ app.get("/api/health", (req, res) => {
         lastFeedAgeSec: t14.feedQuality.lastFeedAgeSec,
       },
       tinyStop: t14.tinyStop,
+      execBlock: t14.execBlock || { count: 0, byReason: {}, last: null },
       decisionLog: { path: T14_LOG_PATH, lines: t14.logStats.lines, bytes: t14.logStats.bytes, lastTs: t14.logStats.lastTs },
       persistedInMongo: isDbReady(),
     },
