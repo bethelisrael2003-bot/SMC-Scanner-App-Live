@@ -63,7 +63,7 @@ import {
   isPhantomCloseFor,
   repairPhantomCloses,
 } from "./brokerSyncMatch";
-import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, MIN_RR_FLOOR } from "./rrPolicy";
+import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, MIN_RR_FLOOR, compensateTpForFill } from "./rrPolicy";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { planDecWindowBoot, isDecWindowRow, DEC_WINDOW_START_ISO, DEC_WINDOW_END_ISO } from "./decWindowPolicy";
 import { evaluateKronosTrajectory } from "./kronosEngine";
@@ -1250,7 +1250,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       precision: decDigits,
     });
     console.log(`${execTag} [OWNER DIRECTIVE 1:2] TP ${trade.tp1} → ${rrAnchor.tp} (exact ${rrAnchor.rr}R from fill) — ${rrAnchor.note}`);
-    const profitLevel1 = Number((rrAnchor.tp + spreadOffset).toFixed(decDigits));
+    let profitLevel1 = Number((rrAnchor.tp + spreadOffset).toFixed(decDigits));
 
     // Compute TP2 target (at least 1:2.0R to 1:2.5R)
     const targetTp2Raw = (trade.tp2 && Math.abs(trade.tp2 - trade.entryPrice) >= 1.8 * rawStopDist)
@@ -1346,6 +1346,53 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     } catch (exnErr: any) {
       console.error(`[EXNESS EXECUTION] Order rejected by Exness broker:`, exnErr);
       return { success: false, reason: `Exness broker rejected: ${exnErr.message}` };
+    }
+
+    // ── REV-056 §2: POST-FILL TP COMPENSATION (anchored 2R can be < 2R after slippage) ──
+    // The anchor was computed from the signal-time quote; the broker fills at the market.
+    // Deal 978955 (2026-12-31): anchor 1.05777 → TP 1.06155, actual fill 1.05783 → 1.908R.
+    // Read the ACTUAL fill from the broker snapshot and, if the placed TP realises less
+    // than the 2R floor from it, amend the broker TP to exactly entry ± 2R (never tighter).
+    try {
+      const postFillSnap = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] as any[] }));
+      const cleanInstForFill = exnessAdapter.getInstrumentSymbol(trade.pair);
+      const fillPos = (postFillSnap.positions || []).find((p: any) =>
+        exnessPositionMatchesTrade(p, String(trade.direction), cleanInstForFill)
+      );
+      const actualFill = fillPos && typeof fillPos.openPrice === "number" && fillPos.openPrice > 0 ? fillPos.openPrice : null;
+      if (actualFill !== null) {
+        const comp = compensateTpForFill({
+          direction: trade.direction as "BUY" | "SELL",
+          fill: actualFill,
+          sl: safeSl,
+          placedTp: profitLevel1,
+          minRr: MIN_RR_FLOOR,
+          precision: decDigits,
+        });
+        if (comp.changed && fillPos?.positionId) {
+          console.log(`[OWNER DIRECTIVE 1:2][POST-FILL COMPENSATION] ${trade.pair}: ${comp.note} — amending broker TP on #${fillPos.positionId}`);
+          try {
+            await exnessAdapter.updatePositionStop({
+              positionId: String(fillPos.positionId),
+              sltpOrderId: fillPos.sltpOrderId,
+              // Always pass the existing stop so a re-created SLTP order can never
+              // leave the position without its stop loss (POST /orders replaces the pair).
+              stopLossPrice: typeof fillPos.stopLossPrice === "number" && fillPos.stopLossPrice > 0 ? fillPos.stopLossPrice : stopLevel,
+              takeProfitPrice: comp.tp,
+              instrument: trade.pair,
+            });
+            profitLevel1 = comp.tp;
+          } catch (amendErr: any) {
+            console.warn(`[OWNER DIRECTIVE 1:2][POST-FILL COMPENSATION] TP amendment failed on #${fillPos.positionId}: ${amendErr?.message || amendErr} — broker TP stays ${profitLevel1} (${comp.realizedRr}R)`);
+          }
+        } else if (!comp.changed) {
+          console.log(`[OWNER DIRECTIVE 1:2][POST-FILL CHECK] ${trade.pair}: fill ${actualFill} → TP ${profitLevel1} realises ${comp.realizedRr}R ✓`);
+        }
+      } else {
+        console.log(`[OWNER DIRECTIVE 1:2][POST-FILL CHECK] ${trade.pair}: no matching open position found in snapshot — TP stays ${profitLevel1}`);
+      }
+    } catch (postFillErr: any) {
+      console.warn(`[OWNER DIRECTIVE 1:2][POST-FILL CHECK] non-blocking error: ${postFillErr?.message || postFillErr}`);
     }
 
     // Update safety guards

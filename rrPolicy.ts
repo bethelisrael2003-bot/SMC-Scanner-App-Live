@@ -98,6 +98,55 @@ export function realizedR(direction: RrDirection, entry: number, sl: number, exi
   return direction === "BUY" ? (exit - entry) / risk : (entry - exit) / risk;
 }
 
+/**
+ * REV-056 §2 — POST-FILL TP COMPENSATION.
+ *
+ * The pre-order anchor (anchorTpAtMinRr) is computed from the signal-time quote.
+ * The broker fills at a slightly different price (slippage) and, for SELL, the
+ * TP goes through spreadOffset — so the TP that was exactly 2.0R from the
+ * ANCHOR price can land below 2.0R from the ACTUAL fill.
+ * Live example (2026-12-31, EUR/USD deal 978955): anchored from 1.05777 →
+ * TP 1.06155; fill was 1.05783 → realized TP distance 1.908R (−9% of R).
+ *
+ * This function takes the ACTUAL fill and the TP already placed, and returns
+ * the corrected TP when the realized distance is short of the floor.
+ *  - never tightens a target that already realises >= minRr;
+ *  - never reverses the target side;
+ *  - tolerance: half a tick (so 1.99995R at 5dp is treated as 2.0R — no churn);
+ *  - returns changed=false when no amendment is needed.
+ */
+export function compensateTpForFill(params: {
+  direction: RrDirection;
+  fill: number;
+  sl: number;
+  placedTp: number;
+  minRr?: number;
+  precision?: number;
+  /** price search tolerance; default half of the precision tick */
+  tol?: number;
+}): { tp: number; realizedRr: number; changed: boolean; note: string } {
+  const { direction, fill, sl, placedTp } = params;
+  const minRr = params.minRr ?? MIN_RR_FLOOR;
+  const precision = params.precision ?? 5;
+  const tick = Math.pow(10, -precision);
+  const tol = params.tol ?? tick / 2;
+  const risk = Math.abs(fill - sl);
+  if (!(risk > 0) || !Number.isFinite(placedTp) || !(placedTp > 0)) {
+    return { tp: placedTp, realizedRr: 0, changed: false, note: "invalid-input" };
+  }
+  const realized = direction === "BUY" ? (placedTp - fill) / risk : (fill - placedTp) / risk;
+  if (realized >= minRr - tol / risk) {
+    return { tp: placedTp, realizedRr: round(realized, 3), changed: false, note: `already ${realized.toFixed(3)}R >= ${minRr.toFixed(1)}R` };
+  }
+  const corrected = round(direction === "BUY" ? fill + minRr * risk : fill - minRr * risk, precision);
+  return {
+    tp: corrected,
+    realizedRr: round(realized, 3),
+    changed: true,
+    note: `fill-relative ${realized.toFixed(3)}R < ${minRr.toFixed(1)}R → TP ${placedTp} → ${corrected}`,
+  };
+}
+
 function round(v: number, p: number): number {
   const f = Math.pow(10, p);
   return Math.round(v * f) / f;

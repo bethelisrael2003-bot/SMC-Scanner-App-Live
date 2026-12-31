@@ -7,7 +7,7 @@
  *
  * Run: npx tsx test_rr_policy.ts
  */
-import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, breakEvenTriggerPrice, realizedR, MIN_RR_FLOOR } from "./rrPolicy";
+import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, breakEvenTriggerPrice, realizedR, MIN_RR_FLOOR, compensateTpForFill } from "./rrPolicy";
 
 let passed = 0, failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -129,6 +129,38 @@ console.log("=== owner directive 1:2 R:R policy tests ===");
   // nothing above entry → null ceiling → gate fails closed
   const cN = declaredCeilings({ direction: "BUY", entry: 99999, d1, h1, nowMs: new Date("2026-12-31T11:40:00Z").getTime() });
   check("E8 no declared level beyond entry → null ceiling → gate fails closed", cN.ceiling === null && structuralRrCheck({ direction: "BUY", entry: 99999, sl: 99998, ceiling: cN.ceiling }).ok === false);
+}
+
+// ── F. REV-056 §2 post-fill TP compensation ──
+{
+  // F1 — the exact 2026-12-31 EUR/USD deal 978955 geometry:
+  // anchored from signal quote 1.05777 → TP 1.06155; broker filled 1.05783;
+  // realized distance was 1.908R. Compensation must lift TP to 1.06173 (2.0R from fill).
+  const eur = compensateTpForFill({ direction: "BUY", fill: 1.05783, sl: 1.05588, placedTp: 1.06155, precision: 5 });
+  check("F1 978955 geometry: 1.908R is detected and lifted to exact 2R from the fill",
+    eur.changed === true && eur.tp === 1.06173, JSON.stringify(eur));
+  check("F1b realizedRr reported 1.908", Math.abs(eur.realizedRr - 1.908) < 0.002, String(eur.realizedRr));
+
+  // F2 — a TP already >= 2R from the fill is never touched (no churn)
+  const ok = compensateTpForFill({ direction: "BUY", fill: 1.05783, sl: 1.05588, placedTp: 1.06173, precision: 5 });
+  check("F2 already-2R TP → changed=false, tp unchanged", ok.changed === false && ok.tp === 1.06173, JSON.stringify(ok));
+
+  // F3 — tolerance: half a tick shave must NOT trigger a rewrite
+  const edge = compensateTpForFill({ direction: "BUY", fill: 1.05783, sl: 1.05588, placedTp: 1.0617285, precision: 5 });
+  check("F3 half-tick tolerance: 1.99999R+ treated as 2R (no churn)", edge.changed === false, JSON.stringify(edge));
+
+  // F4 — SELL mirror
+  const sell = compensateTpForFill({ direction: "SELL", fill: 100.02, sl: 101.02, placedTp: 98.03, precision: 5 });
+  // risk=1.0; placedTp realizes (100.02-98.03)/1 = 1.99R < 2 → corrected 100.02 - 2 = 98.02
+  check("F4 SELL: 1.99R lifted to exact 2R (98.02)", sell.changed === true && sell.tp === 98.02, JSON.stringify(sell));
+
+  // F5 — invalid inputs are inert
+  const bad = compensateTpForFill({ direction: "BUY", fill: 1.05783, sl: 1.05783, placedTp: 1.06155 });
+  check("F5 zero risk → invalid-input, no change", bad.changed === false && bad.note === "invalid-input", JSON.stringify(bad));
+
+  // F6 — a favorable fill (price improved) needs no change and reports > 2R
+  const fav = compensateTpForFill({ direction: "BUY", fill: 1.05773, sl: 1.05588, placedTp: 1.06155, precision: 5 });
+  check("F6 favorable fill → already >= 2R, no change", fav.changed === false && fav.realizedRr >= 2, JSON.stringify(fav));
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
