@@ -56,6 +56,8 @@ import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { planDecWindowBoot, isDecWindowRow, DEC_WINDOW_START_ISO, DEC_WINDOW_END_ISO } from "./decWindowPolicy";
 import { evaluateKronosTrajectory } from "./kronosEngine";
 import { dailyLossBreaker, isEquityPlausible, INTERIM_RISK_CAP_PCT } from "./riskGuards";
+import { emptyT14Counters, mergeT14Counters, recordScan, classifyTerminalReason, buildDecisionRecord, initExcursion, updateExcursion, finalizeExcursion, flagTinyStop, guardBitfield, T14_SCHEMA } from "./decisionTelemetry";
+import type { T14Counters } from "./decisionTelemetry";
 import { BOOT_DEFAULT_ENABLED, canExecuteOrders } from "./autoTradingState";
 import type { ClosedOutcome } from "./riskGuards";
 import { resolveAutoTradingState, formatBootLog } from "./autoTradingState";
@@ -491,6 +493,7 @@ async function fetchWithRetry(url: string, options: any, maxRetries = 5, initial
 
       if (res.status === 429 && attempt < maxRetries) {
         attempt++;
+        try { t14.feedQuality.http429++; lastHttp429At = Date.now(); t14Dirty = true; } catch {}
         const delay = initialDelay * Math.pow(2, attempt) + Math.random() * 100;
         console.warn(`[WARN] Capital API 429 rate limit hit. Retrying attempt ${attempt}/${maxRetries} after ${Math.round(delay)}ms... url: ${url}`);
         await new Promise((resolve) => setTimeout(resolve, delay));
@@ -7037,6 +7040,7 @@ async function runBackgroundCycle() {
 
     // Persist gate-funnel counters to MongoDB (best-effort, once per cycle)
     flushGateStats().catch((e) => console.error("[GATES] Flush failed:", e));
+    flushT14().catch((e) => console.error("[T14] Flush failed:", e));
 
     // ════════════════════════════════════════════════════════════════
     // 2.5 AUTONOMOUS 24/7 CONFLUENCE SCANNER FOR INSTITUTIONAL 4-PAIR UNIVERSE
@@ -8590,6 +8594,7 @@ async function startServer() {
   await connectToDatabase();
   await hydrateMemoryFromDatabase();
   await loadGateStats();
+  await loadT14();
   // C-V1: re-resolve auto-trading state now that Mongo is connected (authoritative record wins)
   await resolveAutoTradingStateFromDb();
 
@@ -9472,7 +9477,7 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
   const d1 = await getCandles(pair, "1day", 50);
 
   if (!m15 || !h1 || m15.length < 35 || h1.length < 25) {
-    return {
+    const t14Buffering: any = {
       pair,
       gradeAEngine: "Trend Sweep (🌊)",
       gradeBEngine: "Asian Breakout (🚀)",
@@ -9502,6 +9507,8 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
       },
       scoreBreakdown: { trend: 0, sweep: 0, session: 0, displacement: 0, risk: 0, bonus: 0, total: 30 }
     };
+    t14Telemetry(pair, t14Buffering, triggerExecution, balance, null);
+    return t14Buffering;
   }
 
   const m15C = m15.map(toCandle).slice(0, -1);
@@ -9717,6 +9724,7 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
 
   let confluenceGrade: "A+" | "A" | "B+" | "WAIT" = "WAIT";
   let activeSetup: any = null;
+  let execOutcome14: { success: boolean; reason?: string } | null = null;
   let riskPct = 0;
   let confidencePct = totalScore;
   let reasoning = "";
@@ -9867,11 +9875,14 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
         });
         if (execResult && execResult.success) {
           console.log(`[CONFLUENCE AUTO-EXEC] ✅ TRADE FIRED SUCCESSFULLY on ${pair}! DealRef: ${execResult.dealReference}`);
+          execOutcome14 = { success: true };
         } else {
           console.warn(`[CONFLUENCE AUTO-EXEC] ⚠️ Order not executed on ${pair}: ${execResult?.reason || "Unknown reason"}`);
+          execOutcome14 = { success: false, reason: execResult?.reason || "Unknown reason" };
         }
       } catch (execErr: any) {
         console.error(`[CONFLUENCE AUTO-EXEC] ❌ Fatal error executing ${pair}:`, execErr?.message || execErr);
+        execOutcome14 = { success: false, reason: "exception" };
       }
     }
   }
@@ -9913,7 +9924,7 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
     `[SCORE] Total Confluence: ${totalScore}% → ${confluenceGrade}`
   ];
 
-  return {
+  const t14Res: any = {
     pair,
     gradeAEngine,
     gradeBEngine,
@@ -9957,6 +9968,79 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
       total: totalScore
     }
   };
+  t14Telemetry(pair, t14Res, triggerExecution, balance, execOutcome14);
+  return t14Res;
+}
+
+// ════════════════════════════════════════════════════════════════
+// T-1.4 INSTRUMENTATION STATE — exclusive last-fail counters, decision log,
+// feed-quality counters (persisted across restarts), tiny-stop flags (log-only).
+// REV-001 §T-1.4. File appends best-effort; counters flushed to Mongo with gate stats.
+// ════════════════════════════════════════════════════════════════
+let t14: T14Counters = emptyT14Counters(new Date().toISOString());
+const T14_LOG_PATH = process.env.T14_DECISION_LOG || (process.cwd() + "/logs/decision-log.jsonl");
+let lastHttp429At: number | null = null;
+let t14Dirty = false;
+const t14PositionExcursions = new Map<string, any>();
+
+function t14Log(rec: any): void {
+  try {
+    fs.mkdirSync(process.cwd() + "/logs", { recursive: true });
+    const line = JSON.stringify(rec) + "\n";
+    fs.appendFileSync(T14_LOG_PATH, line);
+    t14.logStats.lines++;
+    t14.logStats.bytes += line.length;
+    t14.logStats.lastTs = rec.ts_utc || new Date().toISOString();
+  } catch (e) { /* best-effort, never breaks a scan */ }
+  t14Dirty = true;
+}
+
+async function loadT14(): Promise<void> {
+  try {
+    if (!isDbReady()) return;
+    const doc: any = await GateStat.findById("t14-global").lean();
+    t14 = mergeT14Counters(t14, doc && doc.data, new Date().toISOString());
+    console.log(`[T14] telemetry loaded (boots=${t14.boots}, scans=${t14.feedQuality.scans}, since=${t14.since})`);
+  } catch (e: any) { console.log("[T14] load skipped:", e?.message || e); }
+}
+
+async function flushT14(): Promise<void> {
+  if (!t14Dirty || !isDbReady()) return;
+  t14Dirty = false;
+  try {
+    await GateStat.findByIdAndUpdate("t14-global", { data: t14 }, { upsert: true });
+  } catch (e: any) { console.log("[T14] flush failed:", e?.message || e); t14Dirty = true; }
+}
+
+function t14Telemetry(pair: string, res: any, triggerExecution: boolean, balance: number, execOutcome: { success: boolean; reason?: string } | null): void {
+  try {
+    // Decision-log + exclusive counters only for background scans (triggerExecution true).
+    if (!triggerExecution) return;
+    let code: any = classifyTerminalReason(res?.confluenceGrade || "-", res?.reasoning || "");
+    if (code === "EXECUTED" && execOutcome && !execOutcome.success) code = "EXEC_BLOCKED";
+    recordScan(t14, pair, res?.confluenceGrade || "-", code);
+    const stale = t14.feedQuality.lastFeedAgeSec !== null && t14.feedQuality.lastFeedAgeSec > 15 * 60;
+    const http429recent = lastHttp429At !== null && (Date.now() - lastHttp429At) < 120000;
+    const rec = buildDecisionRecord({
+      ts_utc: new Date().toISOString(), pair, confluence: res, reasonCode: code,
+      equityFetched: balance || null,
+      riskTargetUsd: (res?.cashRisk ?? null),
+      lotInputs: { multiplier: res?.riskPct ?? null, stopDistPips: res?.slPips ?? null },
+      guards: { dataGuardFail: stale, sessionOff: /market closed|session/i.test(res?.reasoning || ""), newsLockout: /news lockout/i.test(res?.reasoning || ""), entryMissed: /entry missed/i.test(res?.reasoning || "") },
+      dataQuality: { feedAgeSec: t14.feedQuality.lastFeedAgeSec, http429: http429recent, staleFlag: stale },
+      session: checkSessionStatus().session || "?",
+      killZone: (() => { const h = new Date().getUTCHours(); return (h >= 7 && h < 10) || (h >= 12 && h < 16); })(),
+      warmup: res?.confluenceGrade === "WAIT" && /buffering/i.test(res?.reasoning || ""),
+      wouldBe: null,
+    });
+    rec.exec = execOutcome || null;
+    // (v) tiny-stop flag (log-only): structural stop distance below GUARD-5 floor
+    if (typeof res?.slPips === "number" && res.slPips > 0) {
+      const pkey = pair.replace("/", "");
+      flagTinyStop(t14, pkey, res.slPips, rec.ts_utc, { grade: res.confluenceGrade, reason: code });
+    }
+    t14Log(rec);
+  } catch (e) { /* telemetry must never break a scan */ }
 }
 
 let latestConfluenceResponse: { timestamp: number; balance: number; data: any } | null = null;
@@ -10110,7 +10194,34 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
         broker: activeTradingConfig.isDemo ? "Exness Demo" : "Exness Real Cent",
         createdDateUTC: p.createTime
       };
+    }).map((pos: any, i: number) => {
+      // T-1.4 (iii): running MFE/MAE fields for live positions (R units vs entry-SL distance)
+      try {
+        const src: any = (exnSnapshot?.positions || [])[i] || {};
+        const entry = Number(pos.entryPrice), sl = Number(pos.stopLevel);
+        const live: any = pairPriceMap.get(pos.pair);
+        if (entry > 0 && sl > 0 && Math.abs(entry - sl) > 0 && live && (live.bid > 0 || live.ask > 0)) {
+          const key = String(pos.dealId);
+          let ex = t14PositionExcursions.get(key);
+          if (!ex) { ex = initExcursion(pos.pair, pos.direction, entry, sl, new Date().toISOString()); t14PositionExcursions.set(key, ex); }
+          const hi = Math.max(Number(live.bid) || 0, Number(live.ask) || 0);
+          const lo = Math.min(live.bid > 0 ? Number(live.bid) : Number.MAX_VALUE, live.ask > 0 ? Number(live.ask) : Number.MAX_VALUE);
+          ex = updateExcursion(ex, hi, lo, new Date().toISOString());
+          t14PositionExcursions.set(key, ex);
+          pos.mfeR = Math.round(ex.mfeR * 1000) / 1000;
+          pos.maeR = Math.round(ex.maeR * 1000) / 1000;
+          pos.mfe_mae_bars = ex.bars;
+        }
+      } catch {}
+      return pos;
     });
+    // T-1.4 (iii): drop excursion state for positions that closed since last poll
+    try {
+      const openIds = new Set((exnSnapshot?.positions || []).map((p: any) => String(p.positionId)));
+      for (const key of Array.from(t14PositionExcursions.keys())) {
+        if (!openIds.has(key)) t14PositionExcursions.delete(key);
+      }
+    } catch {}
 
     const legacyCapPositions = activeTradingConfig.disableCapitalSync ? [] : (capOpenPositions || []).map((p: any) => ({
       dealId: p.position.dealId,
@@ -10388,6 +10499,24 @@ app.get("/api/health", (req, res) => {
       blocked: gateStats.blocked,
       scannerSkips: gateStats.scannerSkips,
       dataGuard: gateStats.dataGuard,
+      persistedInMongo: isDbReady(),
+    },
+
+    telemetry: {
+      schema: t14.schema,
+      since: t14.since,
+      boots: t14.boots,
+      scans: t14.feedQuality.scans,
+      lastFail: t14.lastFail,
+      grades: t14.grades,
+      feedQuality: {
+        http429: t14.feedQuality.http429,
+        fetchRetries: t14.feedQuality.fetchRetries,
+        dataGuardFail: t14.feedQuality.dataGuardFail,
+        lastFeedAgeSec: t14.feedQuality.lastFeedAgeSec,
+      },
+      tinyStop: t14.tinyStop,
+      decisionLog: { path: T14_LOG_PATH, lines: t14.logStats.lines, bytes: t14.logStats.bytes, lastTs: t14.logStats.lastTs },
       persistedInMongo: isDbReady(),
     },
 
