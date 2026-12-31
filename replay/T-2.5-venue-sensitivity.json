@@ -1,0 +1,36 @@
+{
+ "task": "T-2.5 venue sensitivity \u2014 protocol floor vs Dukascopy median spreads (REV-019 \u00a72, filed per request)",
+ "source": "REV-019 computation on ledger stop distances; protocol: EURUSD 1.2/GBPJPY 1.2/XAUUSD 30/XAGUSD 5 pips; Dukascopy medians (T-2.2): EURUSD 0.3/GBPJPY 1.9/XAUUSD 53.7/XAGUSD 3.0 pips",
+ "table": {
+  "EURUSD": {
+   "protocol_med_cost_r": 0.086,
+   "protocol_share_gt_0.10": 42.3,
+   "dukascopy_med_cost_r": 0.021,
+   "dukascopy_share_gt_0.10": 0.0
+  },
+  "GBPJPY": {
+   "protocol_med_cost_r": 0.051,
+   "protocol_share_gt_0.10": 2.9,
+   "dukascopy_med_cost_r": 0.08,
+   "dukascopy_share_gt_0.10": 26.5
+  },
+  "XAUUSD": {
+   "protocol_med_cost_r": 0.018,
+   "protocol_share_gt_0.10": 14.3,
+   "dukascopy_med_cost_r": 0.031,
+   "dukascopy_share_gt_0.10": 14.3
+  },
+  "XAGUSD": {
+   "protocol_med_cost_r": 0.14,
+   "protocol_share_gt_0.10": 62.5,
+   "dukascopy_med_cost_r": 0.084,
+   "dukascopy_share_gt_0.10": 31.2
+  }
+ },
+ "interpretation": [
+  "EURUSD cost problem is largely a protocol-floor artefact IF Exness Cent spreads track Dukascopy (med cost / share >0.10R collapse to 0.021/0%).",
+  "GBPJPY cost understated by protocol (Dukascopy median 1.9p \u2192 med cost 0.080, share>0.10R 26.5%).",
+  "Pair ranking flips between the two cost bases; no pair-drop or wider-stop decision until owner raw-deals export measures TRUE effective spreads per pair.",
+  "Family remains net-negative under every variant (gross edge ~0); REV-018 \u00a73.3 pause stands."
+ ]
+}
