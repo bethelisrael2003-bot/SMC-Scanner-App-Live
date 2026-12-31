@@ -64,6 +64,9 @@ def entry_bar(b, a, i0, i1, direction, entry):
     return i0 + int(np.argmax(hit))
 
 
+# DEAD CODE — superseded by sim_policy_clean (REV-018 §2.7 / REV-030 §2).
+# Provenance only; contains an undefined `half_done_since` reference and MUST NOT be called.
+# Every script (restatement included) runs sim_policy_clean.
 def sim_policy(t, policy, anchor_hour=0):
     """returns R (geometry units, before costs) or None if no entry."""
     sym = PAIR2SYM[t["pair"]]
