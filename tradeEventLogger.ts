@@ -500,8 +500,12 @@ export const tradeEventLogger = {
       if (!entry) return null;
 
       const now = input.timestamp || new Date().toISOString();
-      const pendingRule = pendingActionMap.get(String(input.tradeIdOrRef));
-      const effectiveClosedBy = input.closedBy || pendingRule?.action || "BROKER_EXECUTION:UNKNOWN";
+      // QA D6 (truth-of-record): this read skipped the 15s TTL that getPendingClose()
+      // enforces — a stale pending rule (e.g. a close attempt that never executed) could
+      // be stamped as the closedBy of an unrelated later close. One TTL-checked getter
+      // is now the only reader.
+      const pendingRuleAction = this.getPendingClose(String(input.tradeIdOrRef));
+      const effectiveClosedBy = input.closedBy || pendingRuleAction || "BROKER_EXECUTION:UNKNOWN";
 
       // Enforce excursion invariant at close: MFE can never be lower than exit fill / rawR
       if (typeof input.exitFillPrice === "number") {

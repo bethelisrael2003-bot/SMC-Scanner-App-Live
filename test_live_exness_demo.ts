@@ -406,7 +406,22 @@ export async function runRealExnessDemoTest(): Promise<{
   return { credentialsConfigured: true, totalSteps: results.length, passedSteps: passed, failedSteps: failed, results };
 }
 
-// Direct execution
+// Direct execution — QA D15 + SEC-013 §3 (fail-closed opt-in):
+// This suite places REAL (demo) orders when credentials are present. It must never
+// fire from an accidental `tsx test_live_exness_demo.ts` in a credentialed shell.
+// It now runs only when the caller explicitly opts in: RUN_LIVE_DEMO_TEST=1 AND
+// EXN_IS_DEMO === "true". Anything else skips with a clear message and exit code 0.
 if (process.argv[1]?.includes("test_live_exness_demo")) {
-  runRealExnessDemoTest().catch(console.error);
+  const optIn = process.env.RUN_LIVE_DEMO_TEST === "1";
+  const demoOnly = process.env.EXN_IS_DEMO === "true";
+  if (!optIn || !demoOnly) {
+    console.log(
+      "[SKIPPED] test_live_exness_demo is credential-gated (QA D15 / SEC-013 §3). " +
+      "Set RUN_LIVE_DEMO_TEST=1 and EXN_IS_DEMO=true to run this explicitly. " +
+      "(RUN_LIVE_DEMO_TEST=" + String(process.env.RUN_LIVE_DEMO_TEST || "") +
+      ", EXN_IS_DEMO=" + String(process.env.EXN_IS_DEMO || "") + ")"
+    );
+  } else {
+    runRealExnessDemoTest().catch(console.error);
+  }
 }

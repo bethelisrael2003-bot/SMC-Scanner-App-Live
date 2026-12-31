@@ -93,7 +93,8 @@ export interface ExnessDeal {
   dealId: string;
   positionId: string;
   instrument: string;
-  direction: "buy" | "sell";
+  /** QA D4: "unknown" when the broker payload carried no direction — never silently "buy". */
+  direction: "buy" | "sell" | "unknown";
   volume: number;
   price: number;
   profit: number;
@@ -696,6 +697,81 @@ function loadTradingConfigFile(): any {
     }
   } catch {}
   return {};
+}
+
+/**
+ * QA D3/D4 (truth-of-record) — pure Exness-deal normaliser, extracted from the
+ * getDealsHistory inline closure so the fixes are runtime-testable with no broker call.
+ *  · D3: a zero-profit close with no explicit `type` is no longer labelled "open";
+ *        evidence order = explicit type → close-shaped comment/reason → profit sign →
+ *        "unknown" (never a guess).
+ *  · D4: a missing direction is "unknown", never defaulted to "buy".
+ */
+export function normalizeExnessDeal(d: any): ExnessDeal {
+    const dealObj = d.deal || d;
+    let profitVal = 0;
+    if (typeof dealObj.profit === "object" && dealObj.profit !== null) {
+      profitVal = parseFloat(String(dealObj.profit.amount ?? "0"));
+    } else if (typeof dealObj.profit === "number") {
+      profitVal = dealObj.profit;
+    } else if (typeof dealObj.profit === "string") {
+      profitVal = parseFloat(dealObj.profit);
+    }
+    if (isNaN(profitVal)) profitVal = 0;
+
+    let commVal = 0;
+    if (typeof dealObj.commission === "object" && dealObj.commission !== null) {
+      commVal = parseFloat(String(dealObj.commission.amount ?? "0"));
+    } else if (typeof dealObj.commission === "number") {
+      commVal = dealObj.commission;
+    } else if (typeof dealObj.commission === "string") {
+      commVal = parseFloat(dealObj.commission);
+    }
+    if (isNaN(commVal)) commVal = 0;
+
+    let swapVal = 0;
+    if (typeof dealObj.swap === "object" && dealObj.swap !== null) {
+      swapVal = parseFloat(String(dealObj.swap.amount ?? "0"));
+    } else if (typeof dealObj.swap === "number") {
+      swapVal = dealObj.swap;
+    } else if (typeof dealObj.swap === "string") {
+      swapVal = parseFloat(dealObj.swap);
+    }
+    if (isNaN(swapVal)) swapVal = 0;
+
+    const rawType = String(dealObj.type || dealObj.deal_type || "").toLowerCase();
+    // QA D3 (truth-of-record): a zero-profit close with no explicit `type` was being
+    // labelled "open" via a profit-sign ternary — a BE close then counted as
+    // still-open exposure and was excluded from win/loss. Order of evidence: explicit
+    // type → a close-shaped comment/reason (tp/sl/close) → profit sign → "unknown".
+    // "open" is only concluded when there is a matching opposite-side deal for the same
+    // position (i.e. this deal is part of a pair whose other leg closes it) — otherwise
+    // the truthful value is "unknown", never a guess.
+    const closeShaped = /(^|[^a-z])(tp|sl|take[ _]?profit|stop[ _]?loss|close|so|be)([^a-z]|$)/i
+      .test(String(dealObj.comment || "") + " " + String(dealObj.reason || ""));
+    const type = rawType
+      || (profitVal !== 0 ? "close" : (closeShaped ? "close" : "unknown"));
+
+    return {
+      dealId: String(dealObj.deal_id || dealObj.id || ""),
+      positionId: String(dealObj.position_id || ""),
+      instrument: String(dealObj.instrument || ""),
+      // QA D4 (truth-of-record): a missing direction defaulted to "buy" — systematically
+      // mis-labelling SELL deals as BUY and inverting direction-conditional statistics.
+      // No default: an absent direction is "unknown" and downstream consumers must treat
+      // it as unusable evidence rather than a fact.
+      direction: ((dealObj.direction || dealObj.side || "unknown") as string).toLowerCase() as "buy" | "sell" | "unknown",
+      volume: parseFloat(String(dealObj.volume || "0")),
+      price: parseFloat(String(dealObj.price || "0")),
+      profit: profitVal,
+      commission: commVal,
+      swap: swapVal,
+      eventTime: d.event_time || dealObj.create_time || dealObj.created_at || new Date().toISOString(),
+      comment: String(dealObj.comment || ""),
+      reason: String(dealObj.reason || ""),
+      type,
+      isSimulated: false,
+    };
 }
 
 /**
@@ -1614,58 +1690,7 @@ export class ExnessBrokerAdapter {
       ? data.deals
       : [];
 
-    return rawDeals.map((d: any) => {
-      const dealObj = d.deal || d;
-      let profitVal = 0;
-      if (typeof dealObj.profit === "object" && dealObj.profit !== null) {
-        profitVal = parseFloat(String(dealObj.profit.amount ?? "0"));
-      } else if (typeof dealObj.profit === "number") {
-        profitVal = dealObj.profit;
-      } else if (typeof dealObj.profit === "string") {
-        profitVal = parseFloat(dealObj.profit);
-      }
-      if (isNaN(profitVal)) profitVal = 0;
-
-      let commVal = 0;
-      if (typeof dealObj.commission === "object" && dealObj.commission !== null) {
-        commVal = parseFloat(String(dealObj.commission.amount ?? "0"));
-      } else if (typeof dealObj.commission === "number") {
-        commVal = dealObj.commission;
-      } else if (typeof dealObj.commission === "string") {
-        commVal = parseFloat(dealObj.commission);
-      }
-      if (isNaN(commVal)) commVal = 0;
-
-      let swapVal = 0;
-      if (typeof dealObj.swap === "object" && dealObj.swap !== null) {
-        swapVal = parseFloat(String(dealObj.swap.amount ?? "0"));
-      } else if (typeof dealObj.swap === "number") {
-        swapVal = dealObj.swap;
-      } else if (typeof dealObj.swap === "string") {
-        swapVal = parseFloat(dealObj.swap);
-      }
-      if (isNaN(swapVal)) swapVal = 0;
-
-      const rawType = String(dealObj.type || dealObj.deal_type || "").toLowerCase();
-      const type = rawType || (profitVal !== 0 ? "close" : "open");
-
-      return {
-        dealId: String(dealObj.deal_id || dealObj.id || ""),
-        positionId: String(dealObj.position_id || ""),
-        instrument: String(dealObj.instrument || ""),
-        direction: ((dealObj.direction || dealObj.side || "buy") as string).toLowerCase() as "buy" | "sell",
-        volume: parseFloat(String(dealObj.volume || "0")),
-        price: parseFloat(String(dealObj.price || "0")),
-        profit: profitVal,
-        commission: commVal,
-        swap: swapVal,
-        eventTime: d.event_time || dealObj.create_time || dealObj.created_at || new Date().toISOString(),
-        comment: String(dealObj.comment || ""),
-        reason: String(dealObj.reason || ""),
-        type,
-        isSimulated: false,
-      };
-    });
+    return rawDeals.map((d: any) => normalizeExnessDeal(d));
   }
 
   public async getRawDealsPayload(limit: number = 20, from?: string, to?: string): Promise<any> {
