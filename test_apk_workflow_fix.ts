@@ -62,5 +62,10 @@ check("APK-14 keystore-password fail-closed step still present", apk.includes("A
 check("APK-15 release upload still targets the two APK paths", apk.includes("app-release.apk") && apk.includes("smc-scanner-v4.2.apk"));
 check("APK-16 Node 22 / Java 21 runtime pins intact", apk.includes("node-version: '22'") && apk.includes("java-version: '21'"));
 
+// ── follow-up root cause (run #268 exit 1): host-specific java home in gradle.properties ──
+const gprops = fs.readFileSync("android/gradle.properties", "utf-8");
+check("APK-17 gradle.properties has NO active org.gradle.java.home (local-machine path breaks CI)", !/^org\.gradle\.java\.home=/m.test(gprops));
+check("APK-18 gradle.properties keeps the JVM memory flags + AndroidX", gprops.includes("org.gradle.jvmargs=") && gprops.includes("android.useAndroidX=true"));
+
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
 process.exit(failed ? 1 : 0);
