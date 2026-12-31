@@ -12,7 +12,8 @@
     "cap:init": "cap init",
     "cap:add": "cap add android",
     "cap:sync": "npm run build && cap sync",
-    "cap:open": "cap open android"
+    "cap:open": "cap open android",
+    "test:ci": "bash scripts/ci-tests.sh"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",
