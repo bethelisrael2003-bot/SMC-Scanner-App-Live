@@ -76,17 +76,34 @@ export function capitalPositionMatchesTrade(
  * i.e. never on the modern flow where dealReference is always set.
  */
 export function findExitDealForTrade(
-  deals: Array<{ positionId?: unknown; dealId?: unknown; instrument?: unknown }>,
+  deals: Array<{ positionId?: unknown; dealId?: unknown; instrument?: unknown; profit?: unknown; type?: unknown }>,
   targetPosId: string,
   cleanInst: string
 ): any | undefined {
   const wantId = String(targetPosId ?? "").trim();
   if (wantId) {
     return deals.find(
-      (d) => String(d.positionId ?? "") === wantId || String(d.dealId ?? "") === wantId
+      (d) =>
+        (String(d.positionId ?? "") === wantId || String(d.dealId ?? "") === wantId) &&
+        isExitDeal(d)
     );
   }
   return undefined; // position id always known on the live flow ⇒ no instrument-only latch
+}
+
+/**
+ * An EXIT deal is one that actually closes (or reduces) the position: type 'close'
+ * or a non-zero profit. The position's own ENTRY deal shares the same positionId
+ * on Exness and MUST NEVER serve as exit evidence — on 2026-12-31 the restored row
+ * was re-closed at the entry price/time from its own entry deal (degenerate
+ * "Closed - WIN", closePrice == entryPrice, rrGained 0, stats 84/46).
+ */
+export function isExitDeal(d: { profit?: unknown; type?: unknown } | undefined): boolean {
+  if (!d) return false;
+  const type = String((d as any).type ?? "").toLowerCase();
+  if (type === "close" || type === "close_by" || type === "stop_out") return true;
+  const p = Number((d as any).profit);
+  return Number.isFinite(p) && p !== 0;
 }
 
 /**
@@ -126,7 +143,7 @@ export function findExistingTradeForPosition<T extends { id?: unknown; dealRefer
 
 /** A closed-close record whose closeTimestamp predates the trade's own timestamp is impossible. */
 export function isPhantomCloseFor(
-  trade: { closeTimestamp?: unknown; timestamp?: unknown },
+  trade: { closeTimestamp?: unknown; timestamp?: unknown; closePrice?: unknown; entryPrice?: unknown },
   closeTsMs: number
 ): boolean {
   const openMs = new Date(String(trade.timestamp ?? "")).getTime();
@@ -134,7 +151,15 @@ export function isPhantomCloseFor(
     ? closeTsMs
     : new Date(String(trade.closeTimestamp ?? "")).getTime();
   if (!Number.isFinite(openMs) || !Number.isFinite(closeMs)) return false;
-  return closeMs < openMs;
+  if (closeMs < openMs) return true; // closed before it existed
+  // REV-053 §2.1 degenerate close: same-millisecond "close" at the entry price —
+  // the position's own entry deal was used as exit evidence (rrGained 0 "Closed - WIN").
+  if (closeMs === openMs) {
+    const cp = Number(trade.closePrice);
+    const ep = Number(trade.entryPrice);
+    if (Number.isFinite(cp) && Number.isFinite(ep) && Math.abs(cp - ep) < 1e-9) return true;
+  }
+  return false;
 }
 
 /**
@@ -152,6 +177,17 @@ export interface PhantomRepairAudit {
   voidedIds: string[];
   restoredIds: string[];
   details: Array<Record<string, unknown>>;
+}
+
+/** Canonical position key for a local row: dealReference when set, else the
+ * reference embedded in the record id (vtrade_exn_<posId> / vtrade_exn_<dealId>). */
+export function posKeyOf(t: any): string {
+  const ref = String(t?.dealReference ?? "").trim();
+  if (ref) return ref;
+  const id = String(t?.id ?? "");
+  const m = id.match(/^vtrade_exn_(.+)$/);
+  if (m) return m[1];
+  return id;
 }
 
 export function repairPhantomCloses(
@@ -178,9 +214,12 @@ export function repairPhantomCloses(
     if (!pos) continue; // no live counterpart → leave for manual review
 
     // Is there already a healthy Open sibling for this broker position?
+    // REV-053 §2.2: sibling detection by CANONICAL key (dealReference, else the
+    // id-embedded reference) — the null-ref Open row still serves as the sibling.
     const posId = String(pos.positionId ?? "");
     const openSibling = trades.find(
-      (o) => o !== t && String(o?.status ?? "") === "Open" && String(o?.dealReference ?? "") === posId
+      (o) => o !== t && String(o?.status ?? "") === "Open" && !o?.voided &&
+        (String(o?.dealReference ?? "") === posId || posKeyOf(o) === posId)
     );
 
     if (openSibling) {
@@ -225,19 +264,35 @@ export function repairPhantomCloses(
     }
   }
 
-  // Dedupe exact same-id OPEN rows (keep the first) — never two rows for one position.
-  const seenOpen = new Set<string>();
+  // Dedupe OPEN rows for the same broker position — never two rows for one position.
+  // Canonical key = the position identity: dealReference when set, else the id's
+  // embedded reference (vtrade_exn_<posId> / vtrade_exn_<dealId>). The earlier
+  // `id::dealReference` key missed a pre-deploy row whose dealReference was null.
+  // Keep the BEST row per position: one carrying the broker's position id wins.
+  const openByKey = new Map<string, any[]>();
   for (const t of trades) {
     if (!t || t.status !== "Open" || t.voided) continue;
-    const key = `${String(t.id)}::${String(t.dealReference)}`;
-    if (seenOpen.has(key)) {
-      t.voided = true;
-      t.voidReason = "DUPLICATE_OPEN_ROW_REV-051";
-      t.voidedAt = nowIso;
-      audit.voidedIds.push(String(t.id));
-      audit.details.push({ id: t.id, action: "voided-duplicate-open" });
-    } else {
-      seenOpen.add(key);
+    const k = posKeyOf(t);
+    if (!openByKey.has(k)) openByKey.set(k, []);
+    openByKey.get(k)!.push(t);
+  }
+  for (const [k, rows] of openByKey.entries()) {
+    if (rows.length < 2) continue;
+    rows.sort((a, b) => {
+      const ar = String(a.dealReference ?? "") === k ? 1 : 0;
+      const br = String(b.dealReference ?? "") === k ? 1 : 0;
+      if (ar !== br) return br - ar; // prefer the row pointing at the broker position
+      const av = a.phantomCloseReverted ? 1 : 0;
+      const bv = b.phantomCloseReverted ? 1 : 0;
+      return bv - av;
+    });
+    for (const extra of rows.slice(1)) {
+      extra.voided = true;
+      extra.voidReason = "DUPLICATE_OPEN_ROW_REV-051";
+      extra.voidedAt = nowIso;
+      extra.voidEvidence = { duplicateOf: rows[0].id, positionKey: k };
+      audit.voidedIds.push(String(extra.id));
+      audit.details.push({ id: extra.id, action: "voided-duplicate-open", positionKey: k });
     }
   }
 

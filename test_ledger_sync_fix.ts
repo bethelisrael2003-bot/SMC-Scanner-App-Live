@@ -12,6 +12,7 @@
  */
 import {
   normDir,
+  isExitDeal,
   exnessPositionMatchesTrade,
   capitalPositionMatchesTrade,
   findExnessOpenPosition,
@@ -156,6 +157,19 @@ console.log("=== REV-051 ledger-sync fix tests ===");
   ];
   repairPhantomCloses(tradesD, [], (r) => r);
   check("5l duplicate Open rows deduped (2nd voided)", tradesD[0].voided !== true && tradesD[1].voided === true && tradesD[1].voidReason === "DUPLICATE_OPEN_ROW_REV-051");
+
+  // Scenario D3 (post-deploy finding 12:03Z): an Open row with dealReference NULL
+  // and an Open row with the real dealReference share the same position id (in the
+  // record id) — the old id::dealReference key missed it; the canonical key must
+  // void the null-ref row and KEEP the row that points at the broker position.
+  const tradesF: any[] = [
+    { id: "vtrade_exn_977658", status: "Open", direction: "BUY", pair: "XAU/USD", timestamp: "2026-12-31T10:46:27.624Z", dealReference: null, entryPrice: 3555.195 },
+    { id: "vtrade_exn_977658", status: "Open", direction: "BUY", pair: "XAU/USD", timestamp: "2026-12-31T10:46:27.624Z", dealReference: "977658", entryPrice: 3555.195 },
+  ];
+  repairPhantomCloses(tradesF, [], (r) => r);
+  const visF = tradesF.filter((x: any) => !x.voided);
+  check("5o null-dealReference duplicate is voided", tradesF.filter((x: any) => x.voided === true).length === 1, JSON.stringify(tradesF.map((x: any) => ({v: x.voided, ref: x.dealReference}))));
+  check("5p the surviving row is the one pointing at broker position 977658", visF.length === 1 && visF[0].dealReference === "977658");
 }
 
 // ── 6. post-repair stats truth ──
@@ -171,6 +185,43 @@ console.log("=== REV-051 ledger-sync fix tests ===");
   const open = visible.filter((t) => t.status === "Open").length;
   check("6a after repair: 0 phantom closed rows visible", closed === 0);
   check("6b after repair: 1 real Open row visible", open === 1);
+}
+
+// ── 7. REV-053: degenerate close (closeTs == openTs at entry price) + exit-deal filtering ──
+{
+  // isExitDeal: entry deals (profit 0 / type open) are NEVER exit evidence
+  check("7a entry deal is not an exit deal (profit 0, type open)", isExitDeal({ profit: 0, type: "open" }) === false);
+  check("7b closing deal with profit is an exit deal", isExitDeal({ profit: 18.2, type: "close" }) === true);
+  check("7c close-type deal with zero profit still counts", isExitDeal({ profit: 0, type: "close" }) === true);
+  check("7d undefined deal is not an exit deal", isExitDeal(undefined) === false);
+
+  // findExitDealForTrade must SKIP the position's own entry deal
+  const posDeals = [
+    { positionId: "977658", dealId: "396977399905910784", instrument: "XAUUSD", profit: 0, type: "open", price: 3555.195, eventTime: "2026-12-31T10:46:27.624Z" },
+    { positionId: "977658", dealId: "977659", instrument: "XAUUSD", profit: 18.2, type: "close", price: 3574.32, eventTime: "2026-12-31T13:00:00Z" },
+  ];
+  const exitOnly = findExitDealForTrade(posDeals, "977658", "XAUUSD");
+  check("7e exit-deal lookup skips the entry deal (same positionId!)", exitOnly?.dealId === "977659", `${exitOnly?.dealId}`);
+  const entryOnly = findExitDealForTrade([posDeals[0]], "977658", "XAUUSD");
+  check("7f with only the entry deal present → NO exit evidence (undefined)", entryOnly === undefined);
+
+  // isPhantomCloseFor: degenerate same-ms close at entry price is phantom
+  const degen = { timestamp: "2026-12-31T10:46:27.624Z", closeTimestamp: "2026-12-31T10:46:27.624404+00:00", entryPrice: 3555.195, closePrice: 3555.195 };
+  check("7g degenerate same-ms close at entry price IS phantom (REV-053 §2.1)", isPhantomCloseFor(degen, new Date(degen.closeTimestamp).getTime()) === true);
+  const legit = { timestamp: "2026-12-31T10:46:27.624Z", closeTimestamp: "2026-12-31T10:46:27.624404+00:00", entryPrice: 3555.195, closePrice: 3574.32 };
+  check("7h same-ms close at a DIFFERENT price stays untouched (counterexample)", isPhantomCloseFor(legit, new Date(legit.closeTimestamp).getTime()) === false);
+
+  // EXACT live two-row state at 12:09Z → post-repair: 1 visible Open (broker-pointing), 0 phantom closed
+  const liveState: any[] = [
+    { id: "vtrade_exn_977658", status: "Open", dealReference: null, pair: "XAU/USD", direction: "BUY", timestamp: "2026-12-31T10:46:27.624+00:00", entryPrice: 3555.195, sl: 3536.09, tp1: 3574.32, rrGained: 0 },
+    { id: "vtrade_exn_977658", status: "Closed - WIN", dealReference: "977658", pair: "XAU/USD", direction: "BUY", timestamp: "2026-12-31T10:46:27.624+00:00", closeTimestamp: "2026-12-31T10:46:27.624404+00:00", closePrice: 3555.195, entryPrice: 3555.195, rrGained: 0, phantomCloseReverted: true, voided: false },
+  ];
+  const snapLive = [{ positionId: "977658", instrument: "XAUUSD", direction: "BUY", openPrice: 3555.195, stopLossPrice: 3536.09, takeProfitPrice: 3574.32, volume: 0.01 }];
+  repairPhantomCloses(liveState, snapLive, (r) => "XAU/USD");
+  const vis = liveState.filter((t) => !t.voided);
+  check("7i live state: degenerate Closed-WIN twin VOIDED (sibling found via canonical key)", liveState[1].voided === true && liveState[1].voidReason === "PHANTOM_CLOSE_REV-051");
+  check("7j live state: exactly ONE visible row and it is Open", vis.length === 1 && vis[0].status === "Open", JSON.stringify(vis.map((v: any) => v.status)));
+  check("7k void evidence marks the degenerate case", String(liveState[1].voidEvidence?.claimedClosePrice) === "3555.195" && Boolean(liveState[1].voidEvidence?.brokerPositionStillOpen));
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
