@@ -7796,7 +7796,10 @@ app.all(["/api/performance/clear", "/api/admin/reset-trade-logs"], async (req, r
 // Performance and Win-Rate analytics API query endpoint
 app.get("/api/performance/stats", async (req, res) => {
   try {
-    await syncClosedBrokerTrades().catch(() => {});
+    // REV-058 P1-b: GET must be idempotent — no broker sync here. The 60s background
+    // cycle (server start + setInterval) keeps the ledger fresh; on-demand sync is the
+    // admin-gated POST /api/admin/reconcile-deals. (Was: syncClosedBrokerTrades() on
+    // every unauthenticated read → wipe-and-rewrite of the Trade collection.)
     const trades = loadTrades();
     // Data-quality-flagged trades stay visible in history but are EXCLUDED
     // from win-rate / R statistics (only truly corrupted records excluded).
@@ -7943,7 +7946,7 @@ app.get("/api/performance/stats", async (req, res) => {
 
 app.get("/api/performance/analytics", async (req, res) => {
   try {
-    await syncClosedBrokerTrades().catch(() => {});
+    // REV-058 P1-b: GET is a pure read (see /api/performance/stats note).
     const trades = loadTrades();
     const cleanTrades = trades.filter((t: any) => 
       !t.voided &&
@@ -9037,56 +9040,81 @@ app.get("/api/precision/stats", (req, res) => {
   });
 });
 
-// Manage precision trades (called by the background cycle or on-demand)
+// REV-058 P1-b: the precision-management loop, extracted so it is triggered by the
+// background cycle ONLY (it was previously a GET side-effect: every unauthenticated
+// read of /api/precision/manage mutated precisionTradesMemory + persisted).
+async function managePrecisionTradesNow(): Promise<{ managed: number; updates: number }> {
+  const trades = precisionTradesMemory;
+  const open = trades.filter(t => t.status === "open");
+  let updates = 0;
+  for (const trade of open) {
+    const live = await getLivePrice(trade.pair);
+    if (!live) continue;
+    const checkPrice = trade.direction === "BUY" ? live.bid : live.ask;
+    const slDist = Math.abs(trade.entryPrice - trade.initialSl);
+    // Protect against near-zero sub-pip division artifacts
+    if (slDist < 0.005) continue;
+
+    // BE at +1R
+    if (!trade.breakevenTriggered) {
+      const hitBE = trade.direction === "BUY"
+        ? checkPrice >= trade.entryPrice + slDist
+        : checkPrice <= trade.entryPrice - slDist;
+      if (hitBE) { trade.sl = trade.entryPrice; trade.breakevenTriggered = true; updates++; }
+    }
+    // SL check
+    if (trade.direction === "BUY" ? checkPrice <= trade.sl : checkPrice >= trade.sl) {
+      const exitR = trade.direction === "BUY"
+        ? (checkPrice - trade.entryPrice) / slDist
+        : (trade.entryPrice - checkPrice) / slDist;
+      trade.status = exitR >= 0 ? "win" : "loss";
+      trade.r = Number(exitR.toFixed(2));
+      trade.closePrice = Number(checkPrice.toFixed(5));
+      trade.closedAt = new Date().toISOString();
+      trade.exitReason = trade.breakevenTriggered ? "BE" : "SL";
+      updates++;
+      continue;
+    }
+    // TP check
+    if (trade.direction === "BUY" ? checkPrice >= trade.tp : checkPrice <= trade.tp) {
+      const exitR = trade.direction === "BUY"
+        ? (checkPrice - trade.entryPrice) / slDist
+        : (trade.entryPrice - checkPrice) / slDist;
+      trade.status = exitR >= 0 ? "win" : "loss";
+      trade.r = Number(exitR.toFixed(2));
+      trade.closePrice = Number(checkPrice.toFixed(5));
+      trade.closedAt = new Date().toISOString();
+      trade.exitReason = "TP";
+      updates++;
+      continue;
+    }
+  }
+  if (updates > 0) savePrecisionTrades(trades);
+  return { managed: open.length, updates };
+}
+
+// READ-ONLY: returns the precision book without touching it (REV-058 P1-b).
 app.get("/api/precision/manage", async (req, res) => {
   try {
-    const trades = precisionTradesMemory;
-    const open = trades.filter(t => t.status === "open");
-    let updates = 0;
-    for (const trade of open) {
-      const live = await getLivePrice(trade.pair);
-      if (!live) continue;
-      const checkPrice = trade.direction === "BUY" ? live.bid : live.ask;
-          const slDist = Math.abs(trade.entryPrice - trade.initialSl);
-          // Protect against near-zero sub-pip division artifacts
-          if (slDist < 0.005) continue;
+    const open = precisionTradesMemory.filter(t => t.status === "open");
+    res.json({
+      managed: open.length,
+      updates: 0,
+      readOnly: true,
+      note: "GET is a pure read (REV-058). Management runs in the background cycle; admin trigger: POST /api/precision/manage.",
+      trades: precisionTradesMemory,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as any).message || "Precision manage failed" });
+  }
+});
 
-      // BE at +1R
-      if (!trade.breakevenTriggered) {
-        const hitBE = trade.direction === "BUY"
-          ? checkPrice >= trade.entryPrice + slDist
-          : checkPrice <= trade.entryPrice - slDist;
-        if (hitBE) { trade.sl = trade.entryPrice; trade.breakevenTriggered = true; updates++; }
-      }
-      // SL check
-      if (trade.direction === "BUY" ? checkPrice <= trade.sl : checkPrice >= trade.sl) {
-        const exitR = trade.direction === "BUY"
-          ? (checkPrice - trade.entryPrice) / slDist
-          : (trade.entryPrice - checkPrice) / slDist;
-        trade.status = exitR >= 0 ? "win" : "loss";
-        trade.r = Number(exitR.toFixed(2));
-        trade.closePrice = Number(checkPrice.toFixed(5));
-        trade.closedAt = new Date().toISOString();
-        trade.exitReason = trade.breakevenTriggered ? "BE" : "SL";
-        updates++;
-        continue;
-      }
-      // TP check
-      if (trade.direction === "BUY" ? checkPrice >= trade.tp : checkPrice <= trade.tp) {
-        const exitR = trade.direction === "BUY"
-          ? (checkPrice - trade.entryPrice) / slDist
-          : (trade.entryPrice - checkPrice) / slDist;
-        trade.status = exitR >= 0 ? "win" : "loss";
-        trade.r = Number(exitR.toFixed(2));
-        trade.closePrice = Number(checkPrice.toFixed(5));
-        trade.closedAt = new Date().toISOString();
-        trade.exitReason = "TP";
-        updates++;
-        continue;
-      }
-    }
-    if (updates > 0) savePrecisionTrades(trades);
-    res.json({ managed: open.length, updates, trades: precisionTradesMemory });
+// ADMIN-GATED: on-demand precision management (replaces the former GET side-effect).
+app.post("/api/precision/manage", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const result = await managePrecisionTradesNow();
+    res.json({ ...result, trades: precisionTradesMemory });
   } catch (err) {
     res.status(500).json({ error: (err as any).message || "Precision manage failed" });
   }
