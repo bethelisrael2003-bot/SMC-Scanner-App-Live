@@ -23,25 +23,25 @@ console.log("=== owner directive 1:2 R:R policy tests ===");
   const r = anchorTpAtMinRr({ direction: "BUY", entry: 3555.195, sl: 3536.09, structuralTp: 3574.32, precision: 2 });
   check("A1 the 977658 geometry (1.001R) is lifted to exactly 2R", r.tp === 3593.41, `tp=${r.tp}`);
   check("A1b rr reported 2.0", r.rr === 2.0 || r.rr === MIN_RR_FLOOR);
-  check("A2 note names the floor application", /floor applied/.test(r.note), r.note);
+  check("A2 note describes exact placement incl. prior TP", /exact 2\.0R placement/.test(r.note), r.note);
 
-  // BUY with a structural TP already >= 2R → kept as-is
+  // REV-053 §3: placement is EXACT 2R regardless of an existing further structural TP
   const ok = anchorTpAtMinRr({ direction: "BUY", entry: 100, sl: 99, structuralTp: 102.5, precision: 5 });
-  check("A3 structural TP >= 2R kept untouched", ok.tp === 102.5 && ok.rr === 2.5, `tp=${ok.tp} rr=${ok.rr}`);
+  check("A3 exact 2R placement even when prior TP was 2.5R", ok.tp === 102 && ok.rr === 2, `tp=${ok.tp} rr=${ok.rr}`);
 
   // SELL mirror
   const s = anchorTpAtMinRr({ direction: "SELL", entry: 100, sl: 101, structuralTp: 99.2, precision: 5 });
   check("A4 SELL floor = entry - 2*risk", s.tp === 98, `tp=${s.tp}`);
   const s2 = anchorTpAtMinRr({ direction: "SELL", entry: 100, sl: 101, structuralTp: 97.5, precision: 5 });
-  check("A5 SELL structural >= 2R kept", s2.tp === 97.5 && s2.rr === 2.5);
+  check("A5 SELL exact 2R placement (prior 2.5R replaced)", s2.tp === 98 && s2.rr === 2);
 
   // no structural TP → pure floor
   const n = anchorTpAtMinRr({ direction: "BUY", entry: 50, sl: 49, precision: 5 });
-  check("A6 missing structural TP → floor 52", n.tp === 52 && n.rr === 2);
+  check("A6 missing structural TP → exact 2R 52", n.tp === 52 && n.rr === 2);
 
   // degenerate: zero risk distance → no change, no crash
   const z = anchorTpAtMinRr({ direction: "BUY", entry: 50, sl: 50, structuralTp: 55 });
-  check("A7 zero risk → returns structural with rr 0 (no crash)", z.rr === 0 && z.tp === 55);
+  check("A7 zero risk → entry returned with rr 0 (no crash)", z.rr === 0 && z.tp === 50);
 }
 
 // ── B. structural gate: refuse setups that cannot reach 2R ──

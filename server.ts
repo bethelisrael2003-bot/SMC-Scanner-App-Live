@@ -1247,9 +1247,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       minRr: MIN_RR_FLOOR,
       precision: decDigits,
     });
-    if (rrAnchor.note !== "structural TP already >= floor") {
-      console.log(`${execTag} [OWNER DIRECTIVE 1:2] TP ${trade.tp1} → ${rrAnchor.tp} (${rrAnchor.rr}R) — ${rrAnchor.note}`);
-    }
+    console.log(`${execTag} [OWNER DIRECTIVE 1:2] TP ${trade.tp1} → ${rrAnchor.tp} (exact ${rrAnchor.rr}R from fill) — ${rrAnchor.note}`);
     const profitLevel1 = Number((rrAnchor.tp + spreadOffset).toFixed(decDigits));
 
     // Compute TP2 target (at least 1:2.0R to 1:2.5R)

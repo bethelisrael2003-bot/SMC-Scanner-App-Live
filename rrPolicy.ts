@@ -27,23 +27,23 @@ export function anchorTpAtMinRr(params: {
   minRr?: number;
   precision?: number;
 }): { tp: number; rr: number; note: string } {
+  // REV-053 §3 (frozen mechanics): TP is placed EXACTLY at entry ± minRr × risk
+  // (R = post-fill, post-GUARD-5-widening SL distance). Deterministic by design:
+  // because the structure gate guarantees a declared ≥2R ceiling exists above the
+  // entry, the 2R level sits at-or-below the nearest qualifying structure level.
+  // `structuralTp` is accepted only for logging the old plan — never for placement.
   const { direction, entry, sl } = params;
   const minRr = params.minRr ?? MIN_RR_FLOOR;
   const precision = params.precision ?? 5;
   const risk = Math.abs(entry - sl);
-  if (!(risk > 0)) return { tp: params.structuralTp ?? entry, rr: 0, note: "no-risk" };
+  if (!(risk > 0)) return { tp: entry, rr: 0, note: "no-risk" };
 
-  const floorTp = direction === "BUY" ? entry + minRr * risk : entry - minRr * risk;
+  const tpExact = direction === "BUY" ? entry + minRr * risk : entry - minRr * risk;
   const st = typeof params.structuralTp === "number" && params.structuralTp > 0 ? params.structuralTp : null;
-
-  if (st === null) {
-    return { tp: round(floorTp, precision), rr: minRr, note: "floor (no structural TP given)" };
-  }
-  const stRr = (direction === "BUY" ? st - entry : entry - st) / risk;
-  if (stRr >= minRr - 1e-9) {
-    return { tp: round(st, precision), rr: round(stRr, 2), note: "structural TP already >= floor" };
-  }
-  return { tp: round(floorTp, precision), rr: minRr, note: `floor applied (structural TP was ${stRr.toFixed(2)}R)` };
+  const stNote = st === null
+    ? "no prior TP"
+    : `prior TP was ${(((direction === "BUY" ? st - entry : entry - st) / risk)).toFixed(2)}R`;
+  return { tp: round(tpExact, precision), rr: minRr, note: `exact ${minRr.toFixed(1)}R placement (${stNote})` };
 }
 
 /**
