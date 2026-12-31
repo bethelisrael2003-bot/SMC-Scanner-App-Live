@@ -18,6 +18,7 @@
  */
 
 import { createHash, createPrivateKey, createPublicKey, sign, type KeyObject } from "node:crypto";
+import { slIsValidForDirection } from "./rrPolicy";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -1235,6 +1236,8 @@ export class ExnessBrokerAdapter {
     takeProfitPrice?: number;
     comment?: string;
     idempotencyKey?: string;
+    /** QA D2: signal-time reference price — enables the pre-sign wrong-side stop/TP guard. */
+    referencePrice?: number;
   }): Promise<ExnessAckResponse> {
     const cleanInstrument = this.getInstrumentSymbol(params.instrument);
     const spec = EXNESS_INSTRUMENT_SPECS[cleanInstrument];
@@ -1274,6 +1277,28 @@ export class ExnessBrokerAdapter {
     }
     if (params.stopLossPrice !== undefined && (params.stopLossPrice <= 0 || isNaN(params.stopLossPrice) || !isFinite(params.stopLossPrice))) {
       throw new Error("Exness order rejected: Stop loss price must be a valid positive number.");
+    }
+
+    // ── QA D2 (REV-069 §5 / REV-075 §4) — WRONG-SIDE STOP GUARD, ENTRY PATH ──
+    // Pre-sign rejection: a BUY must have its stop BELOW and its target ABOVE
+    // the reference price; a SELL the mirror. No wrong-side stop may ever reach
+    // the broker (a negative risk distance corrupts every derived R).
+    // The reference is the live price when available, else the stop/target
+    // geometry relative to each other is validated by the caller's final check.
+    const entrySide = params.side === "buy" ? "BUY" : "SELL";
+    const entryRef = params.referencePrice;
+    if (typeof entryRef === "number" && Number.isFinite(entryRef) && entryRef > 0) {
+      const slCheck = slIsValidForDirection(entrySide, entryRef, params.stopLossPrice as number);
+      if (!slCheck.ok) {
+        throw new Error(`Exness order rejected (QA D2 wrong-side stop guard): ${slCheck.reason}`);
+      }
+      if (params.takeProfitPrice !== undefined && params.takeProfitPrice !== null) {
+        // TP must sit on the opposite side of the reference: BUY tp > ref; SELL tp < ref
+        const tpOk = entrySide === "BUY" ? params.takeProfitPrice > entryRef : params.takeProfitPrice < entryRef;
+        if (!Number.isFinite(params.takeProfitPrice) || params.takeProfitPrice <= 0 || !tpOk) {
+          throw new Error(`Exness order rejected (QA D2 wrong-side TP guard): ${entrySide} tp ${params.takeProfitPrice} on the wrong side of ref ${entryRef}.`);
+        }
+      }
     }
 
     const volumeStr = params.volume.toFixed(2);

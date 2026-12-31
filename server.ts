@@ -1357,6 +1357,8 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
         takeProfitPrice: profitLevel1, // Native broker resting limit set to TP1 for FULL volume!
         comment: `APEX SMC ${trade.grade} TP`,
         idempotencyKey: "apex-" + crypto.createHash("sha256").update(setupHash).digest("hex").slice(0, 32),
+        // QA D2 (REV-069 §5): signal-time reference enables the pre-sign wrong-side guard.
+        referencePrice: trade.entryPrice,
       });
       dealRef = ack.operationId || dealRef;
       console.log(`[EXNESS EXECUTION] 🔥 TRADE EXECUTED SUCCESSFULLY on Exness Trading API! OpID: ${dealRef}, ClientReqId: ${ack.clientRequestId}`);
@@ -5829,6 +5831,45 @@ async function runBackgroundCycle() {
       console.error("[BROKER AUTO-INGEST] Error syncing active broker positions:", ingestErr.message);
     }
 
+    // ── REV-077 §3 SELF-HEAL: a Closed row whose broker position is STILL OPEN
+    // is a false close (price-touch inference). Broker-truth wins: revert the row
+    // to Open with a [TRADES HEAL] log line until a real fill deal lands.
+    // Evidence for the incident: 979442 closed at TP1 42.28 with pnl=0 / no
+    // closeType while Exness held the position OPEN (size 0.01, TP 41.94).
+    try {
+      const healSnap = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] }));
+      const healPositions = (healSnap as any).positions || [];
+      const positionIds = new Set(healPositions.map((p: any) => String(p.positionId)));
+      let healed = 0;
+      for (const t of trades as any[]) {
+        if (t.status === "Open" || t.voided) continue;
+        const ref = String(t.dealReference || "").trim();
+        if (!ref || !positionIds.has(ref)) continue;
+        // The broker STILL holds this position: the local close was never a fill.
+        const realCash = t.realBrokerCashPnl;
+        if (typeof realCash === "number" && realCash !== 0) continue; // a real cash delta = real close
+        console.log(`[TRADES HEAL] REV-077: row ${t.id} (${t.pair}) was ${t.status} (${t.closeReason || "?"}) at ${t.closePrice ?? "?"} but broker position #${ref} is STILL OPEN — reverting row to Open (phantom close, price-touch inference).`);
+        t.status = "Open";
+        t.closeReason = undefined;
+        t.closePrice = undefined;
+        t.closeTimestamp = undefined;
+        t.closedBy = undefined;
+        t.rrGained = 0;
+        t.rawR = undefined;
+        t.closeNote = undefined;
+        t.updatedAt = new Date().toISOString();
+        (t as any).phantomCloseReverted = true;
+        (t as any).phantomCloseEvidence = `auto-heal REV-077 at ${new Date().toISOString()} — broker position #${ref} still open`;
+        healed++;
+      }
+      if (healed > 0) {
+        saveTrades(trades);
+        console.log(`[TRADES HEAL] REV-077: ${healed} falsely-closed row(s) reverted to Open (broker-truth self-heal).`);
+      }
+    } catch (healErr: any) {
+      console.error("[TRADES HEAL] REV-077 self-heal error:", healErr?.message || healErr);
+    }
+
     const openTrades = trades.filter((t) => t.status === "Open" && !(t as any).voided);
 
     // 1. Resolve and update open positions first
@@ -6553,6 +6594,18 @@ async function runBackgroundCycle() {
               outcomeStatus = "Closed - WIN";
               rrGained = slDist > 0 ? (trade.entryPrice - targetTp) / slDist : 2.0;
             }
+          }
+
+          if (resolved && outcomeStatus && (isTradeOnBroker || trade.dealReference || trade.isLiveOnBroker)) {
+            // ── REV-077 FILL-ANCHORED CLOSE RULE ──────────────────────────────
+            // A broker-linked row may flip to Closed ONLY on a broker deal/fill
+            // event (the broker-sync branch above, which reads the real exit
+            // deal). A price-feed touch of tp1/sl is NOT a fill: 979442 on
+            // 2026-12-31 was false-closed at its synthetic TP1 (42.28) while the
+            // broker position (TP 41.94) was fully open. Log the divergence and
+            // leave the row Open — the broker's own SL/TP resolves it natively.
+            console.log(`[T-3.3b DIVERGENCE] ${trade.pair} price touched ${outcomeStatus === "Closed - WIN" ? "TP1" : "SL"} at ${checkPrice} but position is live on broker — NOT closing the row (fill-anchored close rule, REV-077). closeType=null; awaiting broker deal.`);
+            resolved = false; outcomeStatus = null; // do not resolve
           }
 
           if (resolved && outcomeStatus) {
