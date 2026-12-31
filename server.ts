@@ -52,6 +52,17 @@ import {
 } from "./exnessAdapter";
 import { runRealExnessDemoTest } from "./test_live_exness_demo";
 import { tradeEventLogger } from "./tradeEventLogger";
+import {
+  normDir,
+  exnessPositionMatchesTrade,
+  capitalPositionMatchesTrade,
+  findExnessOpenPosition,
+  findExitDealForTrade,
+  dealBelongsToPosition,
+  findExistingTradeForPosition,
+  isPhantomCloseFor,
+  repairPhantomCloses,
+} from "./brokerSyncMatch";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { planDecWindowBoot, isDecWindowRow, DEC_WINDOW_START_ISO, DEC_WINDOW_END_ISO } from "./decWindowPolicy";
 import { evaluateKronosTrajectory } from "./kronosEngine";
@@ -5468,6 +5479,20 @@ async function runBackgroundCycle() {
     // 0. Auto-sync any closed broker trades from Capital.com
     await syncClosedBrokerTrades();
 
+    // REV-051 §2.4: repair phantom closes (impossible close timestamps on positions the
+    // broker still shows OPEN) — audit-annotated, never a silent rewrite.
+    try {
+      const exnSnapRepair = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] }));
+      const curTradesRepair = loadTrades();
+      const repairAudit = repairPhantomCloses(curTradesRepair, exnSnapRepair.positions || [], (raw) => EXNESS_TO_APEX_MAP[raw] || EXNESS_TO_APEX_MAP[String(raw).replace(/c$/i, "")] || String(raw).replace(/c$/i, ""));
+      if (repairAudit.voidedIds.length || repairAudit.restoredIds.length) {
+        saveTrades(curTradesRepair);
+        console.log(`[PHANTOM REPAIR] voided=${repairAudit.voidedIds.length} restored=${repairAudit.restoredIds.length} :: ${JSON.stringify(repairAudit.details).slice(0, 400)}`);
+      }
+    } catch (repairErr: any) {
+      console.warn("[PHANTOM REPAIR] Non-blocking error:", repairErr?.message || repairErr);
+    }
+
     // 0B. ACTIVE BROKER POSITION WATCHER (PURE SET-AND-FORGET)
     // 1. Exness Active Positions (Primary Broker)
     // Institutional Set-and-Forget: Structural Stop Loss and Take Profit are attached at order entry.
@@ -5532,10 +5557,10 @@ async function runBackgroundCycle() {
       for (const pos of exnOpenPositions) {
         const pair = EXNESS_TO_APEX_MAP[pos.instrument] || EXNESS_TO_APEX_MAP[pos.instrument.replace("c", "")] || pos.instrument.replace("c", "");
         if (!INSTITUTIONAL_CORE_PAIRS.includes(pair)) continue;
-        const alreadyTracked = trades.some((t: any) => 
-          t.status === "Open" && 
-          (t.dealReference === pos.positionId || String(t.id).includes(pos.positionId))
-        );
+        // REV-051 §2.3 dedupe: ONE local row per broker position id — across ALL statuses.
+        // (The old Open-only check let a phantom-closed row be re-ingested as a fresh
+        //  ticket every tick, minting a new duplicate record per sync cycle.)
+        const alreadyTracked = Boolean(findExistingTradeForPosition(trades as any[], String(pos.positionId)));
         if (!alreadyTracked) {
           const isTp2 = pos.takeProfitPrice && Math.abs(pos.takeProfitPrice - pos.openPrice) > 1.8 * Math.abs(pos.openPrice - (pos.stopLossPrice || pos.openPrice));
           const decDigits = pair.includes("JPY") ? 3 : (pair.includes("XAG") || pair.includes("XAU") ? 2 : 5);
@@ -5609,12 +5634,12 @@ async function runBackgroundCycle() {
           // Real Broker Position Synchronization across both Exness and Capital.com
           const cleanExnInst = APEX_TO_EXNESS_MAP[trade.pair] || trade.pair.replace("/", "");
           const isTradeOnExness = exnOpenPositions.some((p: any) => {
-            return p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction;
+            return exnessPositionMatchesTrade(p, String(trade.direction), cleanExnInst);
           });
           const isTradeOnCapital = openBrokerPositions.some((pos: any) => {
             const pEpic = pos.position?.epic || pos.market?.epic || pos.market?.instrumentName;
             const pDir = pos.position?.direction;
-            return doesBrokerPositionMatchTrade(trade.pair, pEpic) && trade.direction === pDir;
+            return capitalPositionMatchesTrade(pEpic, pDir, trade.pair, String(trade.direction), doesBrokerPositionMatchTrade);
           });
           const isTradeOnBroker = isTradeOnExness || isTradeOnCapital;
 
@@ -5665,19 +5690,21 @@ async function runBackgroundCycle() {
               // Confirm real exit fill from Exness closed deals (positionId, dealId, or instrument match)
               let recentDeals = await exnessAdapter.getDealsHistory(100).catch(() => []);
               const cleanInst = APEX_TO_EXNESS_MAP[trade.pair] || trade.pair.replace("/", "");
-              let matchedDeal = recentDeals.find((d: any) => 
-                (targetPosId && (d.positionId === targetPosId || d.dealId === targetPosId)) ||
-                (d.instrument === cleanInst || d.instrument === `${cleanInst}c`)
-              );
+              // REV-051 §2.2: scope the exit-deal fallback to THIS trade's position id.
+              // Instrument-only matching once latched a stale December deal (879020) onto
+              // the live 977658 position and phantom-closed it as a 6.09R win. It is now
+              // impossible: without a position id there is NO fallback match at all.
+              let matchedDeal = findExitDealForTrade(recentDeals, targetPosId, cleanInst);
 
               // Retry once after brief settlement window if not found on first attempt
               if (!matchedDeal) {
                 await new Promise((r) => setTimeout(r, 350));
                 recentDeals = await exnessAdapter.getDealsHistory(100).catch(() => []);
-                matchedDeal = recentDeals.find((d: any) => 
-                  (targetPosId && (d.positionId === targetPosId || d.dealId === targetPosId)) ||
-                  (d.instrument === cleanInst || d.instrument === `${cleanInst}c`)
-                );
+                matchedDeal = findExitDealForTrade(recentDeals, targetPosId, cleanInst);
+              }
+              if (matchedDeal && !dealBelongsToPosition(matchedDeal, targetPosId)) {
+                console.warn(`[BROKER SYNC] Rejected deal ${matchedDeal?.dealId} — does not belong to position ${targetPosId} (phantom-close guard)`);
+                matchedDeal = undefined;
               }
 
               if (matchedDeal && matchedDeal.price > 0) {
@@ -5898,10 +5925,7 @@ async function runBackgroundCycle() {
 
             if (trade.dealReference || trade.isLiveOnBroker || isTradeOnExness) {
               try {
-                const exnPos = exnOpenPositions.find((p: any) => 
-                  p.positionId === trade.dealReference ||
-                  (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
-                );
+                const exnPos = findExnessOpenPosition(exnOpenPositions, trade, cleanExnInst);
                 const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
                 if (targetPosId) {
                   console.log(`[ESCAPE HATCH] Closing Exness position #${targetPosId} for ${trade.pair}...`);
@@ -5980,10 +6004,7 @@ async function runBackgroundCycle() {
 
               if (trade.dealReference || trade.isLiveOnBroker || isTradeOnExness) {
                 try {
-                  const exnPos = exnOpenPositions.find((p: any) => 
-                    p.positionId === trade.dealReference ||
-                    (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
-                  );
+                  const exnPos = findExnessOpenPosition(exnOpenPositions, trade, cleanExnInst);
                   const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
                   if (targetPosId) {
                     console.log(`[PROXIMITY LOCK] Closing Exness position #${targetPosId} for ${trade.pair}...`);
@@ -6059,10 +6080,7 @@ async function runBackgroundCycle() {
             if (trade.dealReference || trade.isLiveOnBroker || isTradeOnExness) {
               try {
                 // ── TARGET 2: EXNESS PRIMARY BROKER WEEKEND AUTO-FLATTENER ──
-                const exnPos = exnOpenPositions.find((p: any) => 
-                  p.positionId === trade.dealReference ||
-                  (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
-                );
+                const exnPos = findExnessOpenPosition(exnOpenPositions, trade, cleanExnInst);
                 const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
                 if (targetPosId) {
                   console.log(`[WEEKEND AUTO-FLATTEN] Closing Exness position #${targetPosId} for ${trade.pair} ahead of Friday market close...`);
@@ -6148,10 +6166,7 @@ async function runBackgroundCycle() {
               }
 
               if (trade.dealReference || isTradeOnExness) {
-                const exnPos = exnOpenPositions.find((p: any) => 
-                  p.positionId === trade.dealReference ||
-                  (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
-                );
+                const exnPos = findExnessOpenPosition(exnOpenPositions, trade, cleanExnInst);
                 const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
                 if (targetPosId) {
                   try {
@@ -6186,10 +6201,7 @@ async function runBackgroundCycle() {
               if (trade.dealReference || trade.isLiveOnBroker || isTradeOnExness) {
                 try {
                   // ── TARGET 3B: EXNESS PRIMARY BROKER PRE-NEWS FLATTENER ──
-                  const exnPos = exnOpenPositions.find((p: any) => 
-                    p.positionId === trade.dealReference ||
-                    (p.instrument === cleanExnInst && trade.direction.toLowerCase() === p.direction)
-                  );
+                  const exnPos = findExnessOpenPosition(exnOpenPositions, trade, cleanExnInst);
                   const targetPosId = exnPos ? exnPos.positionId : (trade.dealReference ? String(trade.dealReference) : null);
                   if (targetPosId) {
                     console.log(`[NEWS AUTO-PROTECT] Closing Exness position #${targetPosId} for ${trade.pair} ahead of high-impact news...`);
@@ -7586,6 +7598,7 @@ app.get("/api/performance/stats", async (req, res) => {
     // Data-quality-flagged trades stay visible in history but are EXCLUDED
     // from win-rate / R statistics (only truly corrupted records excluded).
     const cleanTrades = trades.filter((t: any) => 
+      !t.voided &&
       t.dataQuality !== "flagged-corrupt" && 
       t.dataQuality !== "corrupt" && 
       t.dataQuality !== "stale-feed" && 
@@ -7629,9 +7642,9 @@ app.get("/api/performance/stats", async (req, res) => {
     const sequence = sortedClosed.slice(-20).map((t) => (t.status === "Closed - WIN" ? "🟢" : "🔴"));
 
     // Active broker trades (both open and closed)
-    const activeBrokerTrades = activeTradingConfig.disableCapitalSync
+    const activeBrokerTrades = (activeTradingConfig.disableCapitalSync
       ? trades.filter((t) => t.broker === "exness" || String(t.id).startsWith("vtrade_exn_"))
-      : trades;
+      : trades).filter((t: any) => !t.voided); // REV-051: voided phantom rows are audit-only, never shown as trades
     const activeCleanTrades = activeTradingConfig.disableCapitalSync
       ? cleanTrades.filter((t) => t.broker === "exness" || String(t.id).startsWith("vtrade_exn_"))
       : cleanTrades;
@@ -7726,6 +7739,7 @@ app.get("/api/performance/analytics", async (req, res) => {
     await syncClosedBrokerTrades().catch(() => {});
     const trades = loadTrades();
     const cleanTrades = trades.filter((t: any) => 
+      !t.voided &&
       t.dataQuality !== "flagged-corrupt" && 
       t.dataQuality !== "corrupt" && 
       t.dataQuality !== "stale-feed" && 
