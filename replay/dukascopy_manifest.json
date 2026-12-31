@@ -1,0 +1,1198 @@
+{
+ "task": "T-2.1 Dukascopy M1 manifest",
+ "generated_utc": "2026-12-31T05:23:41Z",
+ "spec": {
+  "source": "Dukascopy public datafeed (tick-derived M1 candles)",
+  "tool": "dukascopy-python 7.0.0 (PyPI), data feed API version=1",
+  "endpoint": "https://datafeed.dukascopy.com/datafeed/",
+  "interval": "M1",
+  "sides": "BID + ASK (dual-side)",
+  "requested_range_utc": [
+   "2024-01-01T00:00:00Z",
+   "2026-12-21T23:59:59Z"
+  ],
+  "symbols_requested": [
+   "EURUSD",
+   "GBPJPY",
+   "XAUUSD",
+   "XAGUSD"
+  ],
+  "aggregation_rule": "M15/H1/H4/D1 aggregated inside the harness from M1 (single source of truth)",
+  "storage": "repo replay/data/*.npz (arrays ts[min since epoch UTC], o,h,l,c,v float64)",
+  "excluded_from_repo": "yes - manifest in ARTIFACTS"
+ },
+ "symbols": {
+  "EURUSD": {
+   "sides": {
+    "bid": {
+     "file": "data/EURUSD_M1_bid.npz",
+     "sha256": "493c4b553cc11c48afa1f07312076ecc018ac30a3363c7c2de079ff60f6575fb",
+     "size_bytes": 14311161,
+     "rows": 1106520,
+     "first_ts_utc": "2024-01-01T22:00:00Z",
+     "last_ts_utc": "2026-12-21T23:59:00Z",
+     "months_merged": 36,
+     "duplicates_removed": 0,
+     "gaps": {
+      "span_minutes": 1562519,
+      "bars": 1106520,
+      "missing_minutes_calendar": 456000,
+      "missing_minutes_in_expected_week": 12768,
+      "gap_runs_in_week": 3577,
+      "missing_minutes_by_class": {
+       "holiday_or_market_closure": 4575,
+       "unexplained": 6463,
+       "fx_daily_rollover": 1730
+      },
+      "unexplained_runs": 2359,
+      "unexplained_missing_minutes": 6463,
+      "top_gaps": [
+       {
+        "missing_minutes": 1445,
+        "from": "2025-12-31T21:59:00Z",
+        "to": "2026-01-01T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1440,
+        "from": "2024-12-31T22:00:00Z",
+        "to": "2025-01-01T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 846,
+        "from": "2025-12-25T07:58:00Z",
+        "to": "2025-12-25T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 844,
+        "from": "2024-12-25T08:00:00Z",
+        "to": "2024-12-25T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2024-01-07T21:00:00Z",
+        "to": "2024-01-07T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2025-11-23T21:00:00Z",
+        "to": "2025-11-23T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2025-12-28T21:00:00Z",
+        "to": "2025-12-28T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2026-02-22T21:00:00Z",
+        "to": "2026-02-22T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2026-11-01T21:00:00Z",
+        "to": "2026-11-01T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 63,
+        "from": "2025-01-12T21:00:00Z",
+        "to": "2025-01-12T22:02:00Z",
+        "class": "unexplained"
+       }
+      ],
+      "top_unexplained_gaps": [
+       {
+        "missing_minutes": 64,
+        "from": "2024-01-07T21:00:00Z",
+        "to": "2024-01-07T22:03:00Z"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2025-11-23T21:00:00Z",
+        "to": "2025-11-23T22:03:00Z"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2025-12-28T21:00:00Z",
+        "to": "2025-12-28T22:03:00Z"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2026-02-22T21:00:00Z",
+        "to": "2026-02-22T22:03:00Z"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2026-11-01T21:00:00Z",
+        "to": "2026-11-01T22:03:00Z"
+       },
+       {
+        "missing_minutes": 63,
+        "from": "2025-01-12T21:00:00Z",
+        "to": "2025-01-12T22:02:00Z"
+       },
+       {
+        "missing_minutes": 62,
+        "from": "2025-02-23T21:00:00Z",
+        "to": "2025-02-23T22:01:00Z"
+       },
+       {
+        "missing_minutes": 62,
+        "from": "2025-11-16T21:00:00Z",
+        "to": "2025-11-16T22:01:00Z"
+       },
+       {
+        "missing_minutes": 61,
+        "from": "2025-01-19T21:00:00Z",
+        "to": "2025-01-19T22:00:00Z"
+       },
+       {
+        "missing_minutes": 61,
+        "from": "2026-01-11T21:00:00Z",
+        "to": "2026-01-11T22:00:00Z"
+       }
+      ]
+     },
+     "price_range": {
+      "min_low": 1.01772,
+      "max_high": 1.20822
+     }
+    },
+    "ask": {
+     "file": "data/EURUSD_M1_ask.npz",
+     "sha256": "1273e2f9529c78eda10baaf7372b755f3246baef8294367127b404a928592396",
+     "size_bytes": 14303299,
+     "rows": 1106520,
+     "first_ts_utc": "2024-01-01T22:00:00Z",
+     "last_ts_utc": "2026-12-21T23:59:00Z",
+     "months_merged": 36,
+     "duplicates_removed": 0,
+     "gaps": {
+      "span_minutes": 1562519,
+      "bars": 1106520,
+      "missing_minutes_calendar": 456000,
+      "missing_minutes_in_expected_week": 12768,
+      "gap_runs_in_week": 3577,
+      "missing_minutes_by_class": {
+       "holiday_or_market_closure": 4575,
+       "unexplained": 6463,
+       "fx_daily_rollover": 1730
+      },
+      "unexplained_runs": 2359,
+      "unexplained_missing_minutes": 6463,
+      "top_gaps": [
+       {
+        "missing_minutes": 1445,
+        "from": "2025-12-31T21:59:00Z",
+        "to": "2026-01-01T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1440,
+        "from": "2024-12-31T22:00:00Z",
+        "to": "2025-01-01T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 846,
+        "from": "2025-12-25T07:58:00Z",
+        "to": "2025-12-25T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 844,
+        "from": "2024-12-25T08:00:00Z",
+        "to": "2024-12-25T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2024-01-07T21:00:00Z",
+        "to": "2024-01-07T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2025-11-23T21:00:00Z",
+        "to": "2025-11-23T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2025-12-28T21:00:00Z",
+        "to": "2025-12-28T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2026-02-22T21:00:00Z",
+        "to": "2026-02-22T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2026-11-01T21:00:00Z",
+        "to": "2026-11-01T22:03:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 63,
+        "from": "2025-01-12T21:00:00Z",
+        "to": "2025-01-12T22:02:00Z",
+        "class": "unexplained"
+       }
+      ],
+      "top_unexplained_gaps": [
+       {
+        "missing_minutes": 64,
+        "from": "2024-01-07T21:00:00Z",
+        "to": "2024-01-07T22:03:00Z"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2025-11-23T21:00:00Z",
+        "to": "2025-11-23T22:03:00Z"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2025-12-28T21:00:00Z",
+        "to": "2025-12-28T22:03:00Z"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2026-02-22T21:00:00Z",
+        "to": "2026-02-22T22:03:00Z"
+       },
+       {
+        "missing_minutes": 64,
+        "from": "2026-11-01T21:00:00Z",
+        "to": "2026-11-01T22:03:00Z"
+       },
+       {
+        "missing_minutes": 63,
+        "from": "2025-01-12T21:00:00Z",
+        "to": "2025-01-12T22:02:00Z"
+       },
+       {
+        "missing_minutes": 62,
+        "from": "2025-02-23T21:00:00Z",
+        "to": "2025-02-23T22:01:00Z"
+       },
+       {
+        "missing_minutes": 62,
+        "from": "2025-11-16T21:00:00Z",
+        "to": "2025-11-16T22:01:00Z"
+       },
+       {
+        "missing_minutes": 61,
+        "from": "2025-01-19T21:00:00Z",
+        "to": "2025-01-19T22:00:00Z"
+       },
+       {
+        "missing_minutes": 61,
+        "from": "2026-01-11T21:00:00Z",
+        "to": "2026-01-11T22:00:00Z"
+       }
+      ]
+     },
+     "price_range": {
+      "min_low": 1.01775,
+      "max_high": 1.2083
+     }
+    }
+   },
+   "rows_bid_vs_ask": [
+    1106520,
+    1106520
+   ],
+   "first_last_match": true
+  },
+  "GBPJPY": {
+   "sides": {
+    "bid": {
+     "file": "data/GBPJPY_M1_bid.npz",
+     "sha256": "50908f8f73aece2a4c4f4f5e1a78b001eb5cf17a6d536ee5dd4991852003edd0",
+     "size_bytes": 14072998,
+     "rows": 1106229,
+     "first_ts_utc": "2024-01-01T22:04:00Z",
+     "last_ts_utc": "2026-12-21T23:59:00Z",
+     "months_merged": 36,
+     "duplicates_removed": 0,
+     "gaps": {
+      "span_minutes": 1562515,
+      "bars": 1106229,
+      "missing_minutes_calendar": 456287,
+      "missing_minutes_in_expected_week": 13063,
+      "gap_runs_in_week": 1761,
+      "missing_minutes_by_class": {
+       "holiday_or_market_closure": 4580,
+       "unexplained": 4622,
+       "fx_daily_rollover": 3861
+      },
+      "unexplained_runs": 511,
+      "unexplained_missing_minutes": 4622,
+      "top_gaps": [
+       {
+        "missing_minutes": 1445,
+        "from": "2024-12-31T22:00:00Z",
+        "to": "2025-01-01T22:04:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1445,
+        "from": "2025-12-31T21:59:00Z",
+        "to": "2026-01-01T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 845,
+        "from": "2024-12-25T07:59:00Z",
+        "to": "2024-12-25T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 845,
+        "from": "2025-12-25T07:59:00Z",
+        "to": "2025-12-25T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 106,
+        "from": "2024-12-17T15:07:00Z",
+        "to": "2024-12-17T16:52:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 74,
+        "from": "2025-01-12T21:00:00Z",
+        "to": "2025-01-12T22:13:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 73,
+        "from": "2024-12-08T21:00:00Z",
+        "to": "2024-12-08T22:12:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 71,
+        "from": "2026-02-15T21:00:00Z",
+        "to": "2026-02-15T22:10:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 70,
+        "from": "2025-11-16T21:00:00Z",
+        "to": "2025-11-16T22:09:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 69,
+        "from": "2024-12-29T21:00:00Z",
+        "to": "2024-12-29T22:08:00Z",
+        "class": "unexplained"
+       }
+      ],
+      "top_unexplained_gaps": [
+       {
+        "missing_minutes": 106,
+        "from": "2024-12-17T15:07:00Z",
+        "to": "2024-12-17T16:52:00Z"
+       },
+       {
+        "missing_minutes": 74,
+        "from": "2025-01-12T21:00:00Z",
+        "to": "2025-01-12T22:13:00Z"
+       },
+       {
+        "missing_minutes": 73,
+        "from": "2024-12-08T21:00:00Z",
+        "to": "2024-12-08T22:12:00Z"
+       },
+       {
+        "missing_minutes": 71,
+        "from": "2026-02-15T21:00:00Z",
+        "to": "2026-02-15T22:10:00Z"
+       },
+       {
+        "missing_minutes": 70,
+        "from": "2025-11-16T21:00:00Z",
+        "to": "2025-11-16T22:09:00Z"
+       },
+       {
+        "missing_minutes": 69,
+        "from": "2024-12-29T21:00:00Z",
+        "to": "2024-12-29T22:08:00Z"
+       },
+       {
+        "missing_minutes": 68,
+        "from": "2024-11-17T21:00:00Z",
+        "to": "2024-11-17T22:07:00Z"
+       },
+       {
+        "missing_minutes": 68,
+        "from": "2026-02-01T21:00:00Z",
+        "to": "2026-02-01T22:07:00Z"
+       },
+       {
+        "missing_minutes": 67,
+        "from": "2025-12-21T21:00:00Z",
+        "to": "2025-12-21T22:06:00Z"
+       },
+       {
+        "missing_minutes": 66,
+        "from": "2024-12-01T21:00:00Z",
+        "to": "2024-12-01T22:05:00Z"
+       }
+      ]
+     },
+     "price_range": {
+      "min_low": 178.731,
+      "max_high": 219.604
+     }
+    },
+    "ask": {
+     "file": "data/GBPJPY_M1_ask.npz",
+     "sha256": "61f56c58f64e289ed5187769dd7a51f18b184d857538276655ef1fc406cd138d",
+     "size_bytes": 14066138,
+     "rows": 1106229,
+     "first_ts_utc": "2024-01-01T22:04:00Z",
+     "last_ts_utc": "2026-12-21T23:59:00Z",
+     "months_merged": 36,
+     "duplicates_removed": 0,
+     "gaps": {
+      "span_minutes": 1562515,
+      "bars": 1106229,
+      "missing_minutes_calendar": 456287,
+      "missing_minutes_in_expected_week": 13063,
+      "gap_runs_in_week": 1761,
+      "missing_minutes_by_class": {
+       "holiday_or_market_closure": 4580,
+       "unexplained": 4622,
+       "fx_daily_rollover": 3861
+      },
+      "unexplained_runs": 511,
+      "unexplained_missing_minutes": 4622,
+      "top_gaps": [
+       {
+        "missing_minutes": 1445,
+        "from": "2024-12-31T22:00:00Z",
+        "to": "2025-01-01T22:04:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1445,
+        "from": "2025-12-31T21:59:00Z",
+        "to": "2026-01-01T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 845,
+        "from": "2024-12-25T07:59:00Z",
+        "to": "2024-12-25T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 845,
+        "from": "2025-12-25T07:59:00Z",
+        "to": "2025-12-25T22:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 106,
+        "from": "2024-12-17T15:07:00Z",
+        "to": "2024-12-17T16:52:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 74,
+        "from": "2025-01-12T21:00:00Z",
+        "to": "2025-01-12T22:13:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 73,
+        "from": "2024-12-08T21:00:00Z",
+        "to": "2024-12-08T22:12:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 71,
+        "from": "2026-02-15T21:00:00Z",
+        "to": "2026-02-15T22:10:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 70,
+        "from": "2025-11-16T21:00:00Z",
+        "to": "2025-11-16T22:09:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 69,
+        "from": "2024-12-29T21:00:00Z",
+        "to": "2024-12-29T22:08:00Z",
+        "class": "unexplained"
+       }
+      ],
+      "top_unexplained_gaps": [
+       {
+        "missing_minutes": 106,
+        "from": "2024-12-17T15:07:00Z",
+        "to": "2024-12-17T16:52:00Z"
+       },
+       {
+        "missing_minutes": 74,
+        "from": "2025-01-12T21:00:00Z",
+        "to": "2025-01-12T22:13:00Z"
+       },
+       {
+        "missing_minutes": 73,
+        "from": "2024-12-08T21:00:00Z",
+        "to": "2024-12-08T22:12:00Z"
+       },
+       {
+        "missing_minutes": 71,
+        "from": "2026-02-15T21:00:00Z",
+        "to": "2026-02-15T22:10:00Z"
+       },
+       {
+        "missing_minutes": 70,
+        "from": "2025-11-16T21:00:00Z",
+        "to": "2025-11-16T22:09:00Z"
+       },
+       {
+        "missing_minutes": 69,
+        "from": "2024-12-29T21:00:00Z",
+        "to": "2024-12-29T22:08:00Z"
+       },
+       {
+        "missing_minutes": 68,
+        "from": "2024-11-17T21:00:00Z",
+        "to": "2024-11-17T22:07:00Z"
+       },
+       {
+        "missing_minutes": 68,
+        "from": "2026-02-01T21:00:00Z",
+        "to": "2026-02-01T22:07:00Z"
+       },
+       {
+        "missing_minutes": 67,
+        "from": "2025-12-21T21:00:00Z",
+        "to": "2025-12-21T22:06:00Z"
+       },
+       {
+        "missing_minutes": 66,
+        "from": "2024-12-01T21:00:00Z",
+        "to": "2024-12-01T22:05:00Z"
+       }
+      ]
+     },
+     "price_range": {
+      "min_low": 178.751,
+      "max_high": 219.733
+     }
+    }
+   },
+   "rows_bid_vs_ask": [
+    1106229,
+    1106229
+   ],
+   "first_last_match": true
+  },
+  "XAUUSD": {
+   "sides": {
+    "bid": {
+     "file": "data/XAUUSD_M1_bid.npz",
+     "sha256": "cb3c7c9f6ece10b4d4d6fac18ec647af817cc8aee4c010b9d016440135fc63a2",
+     "size_bytes": 15946536,
+     "rows": 1055263,
+     "first_ts_utc": "2024-01-01T23:00:00Z",
+     "last_ts_utc": "2026-12-21T23:59:00Z",
+     "months_merged": 36,
+     "duplicates_removed": 0,
+     "gaps": {
+      "span_minutes": 1562459,
+      "bars": 1055263,
+      "missing_minutes_calendar": 507197,
+      "missing_minutes_in_expected_week": 63796,
+      "gap_runs_in_week": 861,
+      "missing_minutes_by_class": {
+       "holiday_or_market_closure": 10901,
+       "unexplained": 11847,
+       "metals_daily_break": 41048
+      },
+      "unexplained_runs": 170,
+      "unexplained_missing_minutes": 11847,
+      "top_gaps": [
+       {
+        "missing_minutes": 1700,
+        "from": "2025-12-24T18:44:00Z",
+        "to": "2025-12-25T23:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1696,
+        "from": "2024-12-24T18:44:00Z",
+        "to": "2024-12-25T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2024-03-28T20:59:00Z",
+        "to": "2024-03-31T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2024-12-31T21:59:00Z",
+        "to": "2025-01-01T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2025-04-17T20:59:00Z",
+        "to": "2025-04-20T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2025-12-31T21:59:00Z",
+        "to": "2026-01-01T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2026-04-02T20:59:00Z",
+        "to": "2026-04-05T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2025-07-04T16:59:00Z",
+        "to": "2025-07-06T21:59:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-06-19T16:59:00Z",
+        "to": "2026-06-21T21:59:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-07-03T16:59:00Z",
+        "to": "2026-07-05T21:59:00Z",
+        "class": "unexplained"
+       }
+      ],
+      "top_unexplained_gaps": [
+       {
+        "missing_minutes": 301,
+        "from": "2025-07-04T16:59:00Z",
+        "to": "2025-07-06T21:59:00Z"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-06-19T16:59:00Z",
+        "to": "2026-06-21T21:59:00Z"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-07-03T16:59:00Z",
+        "to": "2026-07-05T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-05-27T18:29:00Z",
+        "to": "2024-05-27T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-09-02T18:29:00Z",
+        "to": "2024-09-02T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-11-28T19:29:00Z",
+        "to": "2024-11-28T22:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-01-20T19:29:00Z",
+        "to": "2025-01-20T22:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-02-17T19:29:00Z",
+        "to": "2025-02-17T22:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-05-26T18:29:00Z",
+        "to": "2025-05-26T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-06-19T18:29:00Z",
+        "to": "2025-06-19T21:59:00Z"
+       }
+      ]
+     },
+     "price_range": {
+      "min_low": 1984.088,
+      "max_high": 5596.805
+     }
+    },
+    "ask": {
+     "file": "data/XAUUSD_M1_ask.npz",
+     "sha256": "86fb3a0d0d32f2cb209c30c950310f1eb0e49778343b8e126442124ae943b1a2",
+     "size_bytes": 15972313,
+     "rows": 1055263,
+     "first_ts_utc": "2024-01-01T23:00:00Z",
+     "last_ts_utc": "2026-12-21T23:59:00Z",
+     "months_merged": 36,
+     "duplicates_removed": 0,
+     "gaps": {
+      "span_minutes": 1562459,
+      "bars": 1055263,
+      "missing_minutes_calendar": 507197,
+      "missing_minutes_in_expected_week": 63796,
+      "gap_runs_in_week": 861,
+      "missing_minutes_by_class": {
+       "holiday_or_market_closure": 10901,
+       "unexplained": 11847,
+       "metals_daily_break": 41048
+      },
+      "unexplained_runs": 170,
+      "unexplained_missing_minutes": 11847,
+      "top_gaps": [
+       {
+        "missing_minutes": 1700,
+        "from": "2025-12-24T18:44:00Z",
+        "to": "2025-12-25T23:03:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1696,
+        "from": "2024-12-24T18:44:00Z",
+        "to": "2024-12-25T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2024-03-28T20:59:00Z",
+        "to": "2024-03-31T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2024-12-31T21:59:00Z",
+        "to": "2025-01-01T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2025-04-17T20:59:00Z",
+        "to": "2025-04-20T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2025-12-31T21:59:00Z",
+        "to": "2026-01-01T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2026-04-02T20:59:00Z",
+        "to": "2026-04-05T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2025-07-04T16:59:00Z",
+        "to": "2025-07-06T21:59:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-06-19T16:59:00Z",
+        "to": "2026-06-21T21:59:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-07-03T16:59:00Z",
+        "to": "2026-07-05T21:59:00Z",
+        "class": "unexplained"
+       }
+      ],
+      "top_unexplained_gaps": [
+       {
+        "missing_minutes": 301,
+        "from": "2025-07-04T16:59:00Z",
+        "to": "2025-07-06T21:59:00Z"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-06-19T16:59:00Z",
+        "to": "2026-06-21T21:59:00Z"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-07-03T16:59:00Z",
+        "to": "2026-07-05T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-05-27T18:29:00Z",
+        "to": "2024-05-27T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-09-02T18:29:00Z",
+        "to": "2024-09-02T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-11-28T19:29:00Z",
+        "to": "2024-11-28T22:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-01-20T19:29:00Z",
+        "to": "2025-01-20T22:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-02-17T19:29:00Z",
+        "to": "2025-02-17T22:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-05-26T18:29:00Z",
+        "to": "2025-05-26T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-06-19T18:29:00Z",
+        "to": "2025-06-19T21:59:00Z"
+       }
+      ]
+     },
+     "price_range": {
+      "min_low": 1984.475,
+      "max_high": 5599.715
+     }
+    }
+   },
+   "rows_bid_vs_ask": [
+    1055263,
+    1055263
+   ],
+   "first_last_match": true
+  },
+  "XAGUSD": {
+   "sides": {
+    "bid": {
+     "file": "data/XAGUSD_M1_bid.npz",
+     "sha256": "5f084a174977e16b5526ae69298aa99f378b0a13fcc3274a7bfce558cf484ef9",
+     "size_bytes": 13263868,
+     "rows": 1052065,
+     "first_ts_utc": "2024-01-01T23:04:00Z",
+     "last_ts_utc": "2026-12-21T23:59:00Z",
+     "months_merged": 36,
+     "duplicates_removed": 0,
+     "gaps": {
+      "span_minutes": 1562455,
+      "bars": 1052065,
+      "missing_minutes_calendar": 510391,
+      "missing_minutes_in_expected_week": 66935,
+      "gap_runs_in_week": 2371,
+      "missing_minutes_by_class": {
+       "holiday_or_market_closure": 10909,
+       "unexplained": 21748,
+       "metals_daily_break": 34278
+      },
+      "unexplained_runs": 1793,
+      "unexplained_missing_minutes": 21748,
+      "top_gaps": [
+       {
+        "missing_minutes": 1702,
+        "from": "2025-12-24T18:44:00Z",
+        "to": "2025-12-25T23:05:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1696,
+        "from": "2024-12-24T18:44:00Z",
+        "to": "2024-12-25T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1507,
+        "from": "2025-12-31T21:59:00Z",
+        "to": "2026-01-01T23:05:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2024-03-28T20:59:00Z",
+        "to": "2024-03-31T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2024-12-31T21:59:00Z",
+        "to": "2025-01-01T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2025-04-17T20:59:00Z",
+        "to": "2025-04-20T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2026-04-02T20:59:00Z",
+        "to": "2026-04-05T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 306,
+        "from": "2026-07-03T16:59:00Z",
+        "to": "2026-07-05T22:04:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2025-07-04T16:59:00Z",
+        "to": "2025-07-06T21:59:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-06-19T16:59:00Z",
+        "to": "2026-06-21T21:59:00Z",
+        "class": "unexplained"
+       }
+      ],
+      "top_unexplained_gaps": [
+       {
+        "missing_minutes": 306,
+        "from": "2026-07-03T16:59:00Z",
+        "to": "2026-07-05T22:04:00Z"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2025-07-04T16:59:00Z",
+        "to": "2025-07-06T21:59:00Z"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-06-19T16:59:00Z",
+        "to": "2026-06-21T21:59:00Z"
+       },
+       {
+        "missing_minutes": 216,
+        "from": "2025-11-27T19:29:00Z",
+        "to": "2025-11-27T23:04:00Z"
+       },
+       {
+        "missing_minutes": 216,
+        "from": "2026-01-19T19:29:00Z",
+        "to": "2026-01-19T23:04:00Z"
+       },
+       {
+        "missing_minutes": 216,
+        "from": "2026-02-16T19:29:00Z",
+        "to": "2026-02-16T23:04:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-05-27T18:29:00Z",
+        "to": "2024-05-27T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-09-02T18:29:00Z",
+        "to": "2024-09-02T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-11-28T19:29:00Z",
+        "to": "2024-11-28T22:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-01-20T19:29:00Z",
+        "to": "2025-01-20T22:59:00Z"
+       }
+      ]
+     },
+     "price_range": {
+      "min_low": 21.91,
+      "max_high": 121.647
+     }
+    },
+    "ask": {
+     "file": "data/XAGUSD_M1_ask.npz",
+     "sha256": "d2443a834145d65eaa963ad2a541c982119f30c8e2937dab66efb4a9a87f8e76",
+     "size_bytes": 13473027,
+     "rows": 1052065,
+     "first_ts_utc": "2024-01-01T23:04:00Z",
+     "last_ts_utc": "2026-12-21T23:59:00Z",
+     "months_merged": 36,
+     "duplicates_removed": 0,
+     "gaps": {
+      "span_minutes": 1562455,
+      "bars": 1052065,
+      "missing_minutes_calendar": 510391,
+      "missing_minutes_in_expected_week": 66935,
+      "gap_runs_in_week": 2371,
+      "missing_minutes_by_class": {
+       "holiday_or_market_closure": 10909,
+       "unexplained": 21748,
+       "metals_daily_break": 34278
+      },
+      "unexplained_runs": 1793,
+      "unexplained_missing_minutes": 21748,
+      "top_gaps": [
+       {
+        "missing_minutes": 1702,
+        "from": "2025-12-24T18:44:00Z",
+        "to": "2025-12-25T23:05:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1696,
+        "from": "2024-12-24T18:44:00Z",
+        "to": "2024-12-25T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1507,
+        "from": "2025-12-31T21:59:00Z",
+        "to": "2026-01-01T23:05:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2024-03-28T20:59:00Z",
+        "to": "2024-03-31T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2024-12-31T21:59:00Z",
+        "to": "2025-01-01T22:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2025-04-17T20:59:00Z",
+        "to": "2025-04-20T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 1501,
+        "from": "2026-04-02T20:59:00Z",
+        "to": "2026-04-05T21:59:00Z",
+        "class": "holiday_or_market_closure"
+       },
+       {
+        "missing_minutes": 306,
+        "from": "2026-07-03T16:59:00Z",
+        "to": "2026-07-05T22:04:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2025-07-04T16:59:00Z",
+        "to": "2025-07-06T21:59:00Z",
+        "class": "unexplained"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-06-19T16:59:00Z",
+        "to": "2026-06-21T21:59:00Z",
+        "class": "unexplained"
+       }
+      ],
+      "top_unexplained_gaps": [
+       {
+        "missing_minutes": 306,
+        "from": "2026-07-03T16:59:00Z",
+        "to": "2026-07-05T22:04:00Z"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2025-07-04T16:59:00Z",
+        "to": "2025-07-06T21:59:00Z"
+       },
+       {
+        "missing_minutes": 301,
+        "from": "2026-06-19T16:59:00Z",
+        "to": "2026-06-21T21:59:00Z"
+       },
+       {
+        "missing_minutes": 216,
+        "from": "2025-11-27T19:29:00Z",
+        "to": "2025-11-27T23:04:00Z"
+       },
+       {
+        "missing_minutes": 216,
+        "from": "2026-01-19T19:29:00Z",
+        "to": "2026-01-19T23:04:00Z"
+       },
+       {
+        "missing_minutes": 216,
+        "from": "2026-02-16T19:29:00Z",
+        "to": "2026-02-16T23:04:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-05-27T18:29:00Z",
+        "to": "2024-05-27T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-09-02T18:29:00Z",
+        "to": "2024-09-02T21:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2024-11-28T19:29:00Z",
+        "to": "2024-11-28T22:59:00Z"
+       },
+       {
+        "missing_minutes": 211,
+        "from": "2025-01-20T19:29:00Z",
+        "to": "2025-01-20T22:59:00Z"
+       }
+      ]
+     },
+     "price_range": {
+      "min_low": 21.94,
+      "max_high": 121.708
+     }
+    }
+   },
+   "rows_bid_vs_ask": [
+    1052065,
+    1052065
+   ],
+   "first_last_match": true
+  }
+ }
+}
