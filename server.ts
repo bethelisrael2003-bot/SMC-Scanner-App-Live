@@ -1,3 +1,4 @@
+import { maskAccountId, redactTradeRow, redactSignalRow, publicHealthPayload, redactPositionRow, publicCredentialsStatus } from "./readAuth";
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -7570,6 +7571,20 @@ function secretMatches(provided: unknown): boolean {
   }
 }
 
+// ── SEC-002 read-auth (SEC-H1): three read tiers ────────────────────────────
+//  · public     — uptime/aggregates only (no account ids, no row detail, no internals)
+//  · detail     — row-level trade/signal detail: requires admin
+//  · admin      — full internals: requires admin
+// Admin is proven by the same fail-closed secret check as requireAdmin(); the body
+// field is NOT accepted for reads (headers/Bearer only — no secret in JSON bodies).
+function isAdminRead(req: any): boolean {
+  const authHeader = req.headers?.["authorization"] || req.headers?.["Authorization"];
+  const bearer = typeof authHeader === "string" && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+  const provided = req.headers?.["x-admin-secret"] || req.headers?.["X-Admin-Secret"]
+    || req.headers?.["x-cron-secret"] || bearer || adminQuerySecret(req);
+  return secretMatches(provided);
+}
+
 function requireAdmin(req: any, res: any, next?: any): boolean {
   if (!ADMIN_SECRET) {
     console.error("[SECURITY ERROR] ADMIN_SECRET not configured");
@@ -7730,7 +7745,9 @@ app.get("/api/signals", (req, res) => {
       const expiresAt = s.expiresAt ? new Date(s.expiresAt).getTime() : now + 1;
       return { ...s, expired: now > expiresAt };
     });
-    res.json(tagged);
+    // SEC-002 H1: live signal levels (entry/SL/TP) are admin-only; anonymous callers see
+    // the signal history with levels stripped (readAuth.redactSignalRow).
+    res.json(isAdminRead(req) ? tagged : tagged.map(redactSignalRow));
   } catch (error) {
     console.error("[API ERROR] Failed to fetch signals database:", error);
     res.status(500).json({ error: "Could not retrieve signals database." });
@@ -8017,8 +8034,14 @@ app.get("/api/performance/stats", async (req, res) => {
           status: "Archived & Preserved",
         }
       },
-      trades: sortedActiveBrokerTrades, // Strictly sorted chronologically (newest first)!
-      flaggedTrades: flagged.map((t: any) => ({ id: t.id, pair: t.pair, dataQuality: t.dataQuality, note: t.dataQualityNote || "" })),
+      // SEC-002 H1 (read-auth): aggregate statistics are public; row-level trade detail
+      // (entries, SL/TP levels, deal ids) is admin-only — unauthenticated callers get
+      // allow-listed, masked rows (see readAuth.redactTradeRow).
+      trades: isAdminRead(req)
+        ? sortedActiveBrokerTrades // Strictly sorted chronologically (newest first)!
+        : sortedActiveBrokerTrades.map(redactTradeRow),
+      detailRedacted: !isAdminRead(req),
+      flaggedTrades: (isAdminRead(req) ? flagged : []).map((t: any) => ({ id: t.id, pair: t.pair, dataQuality: t.dataQuality, note: t.dataQualityNote || "" })),
       sample: {
         since: CLEAN_SAMPLE_SINCE,
         closedTrades: sampleClosed.length,
@@ -8424,6 +8447,25 @@ app.get("/api/session", (req, res) => {
 let latestScanResponse: any = null;
 
 app.get("/api/scan", async (req, res) => {
+  const scanIsAdmin = isAdminRead(req);
+  // SEC-002 H2 (de-mutate): an unauthenticated GET must never write or fan out. It is now
+  // cache-only: serve the last background-cycle response, or 503 until the cycle has run.
+  // (Was: every anonymous call could re-scan with force=true, write signals + push to all
+  // devices via recordSignalIfNeeded, and burn broker quota.)
+  if (!scanIsAdmin) {
+    if (latestScanResponse) return res.json({ ...latestScanResponse, cacheOnly: true });
+    // Cache not warm yet (first seconds after boot): graceful empty skeleton, still zero
+    // writes / zero broker calls. The background cycle fills this within one interval.
+    return res.json({
+      timestamp: new Date().toISOString(),
+      session: checkSessionStatus(),
+      results: [],
+      passed_count: 0,
+      conflicts: [],
+      cacheOnly: true,
+      pending: true,
+    });
+  }
   const force = req.query.force === "true";
 
   // Fast in-memory response: if not forced and last scan is fresh (<20s in trade session, <60s off-hours/weekend)
@@ -10443,8 +10485,10 @@ app.get("/api/confluence/scan", async (req, res) => {
   try {
     // T-1.1: balance defaults to LIVE equity (was hard-coded 677). 0 => display-only, no sizing.
     const liveEq = await getLiveEquityUSC();
-    const balance = Number(req.query.balance) || (liveEq !== null ? liveEq : 0);
-    const force = req.query.force === "true";
+    // SEC-002 H2: query-string cache bypasses (force, balance) are admin-only.
+    const confAdmin = isAdminRead(req);
+    const balance = (confAdmin ? Number(req.query.balance) : 0) || (liveEq !== null ? liveEq : 0);
+    const force = confAdmin && req.query.force === "true";
     const now = Date.now();
 
     if (!force && latestConfluenceResponse && (now - latestConfluenceResponse.timestamp < CONFLUENCE_CACHE_TTL_MS) && latestConfluenceResponse.balance === balance) {
@@ -10478,7 +10522,8 @@ app.get("/api/confluence/:pair", async (req, res) => {
   try {
     const pair = decodeURIComponent(req.params.pair);
     const liveEq = await getLiveEquityUSC();
-    const balance = Number(req.query.balance) || (liveEq !== null ? liveEq : 0);
+    // SEC-002 H2: the balance cache-bypass parameter is admin-only.
+    const balance = (isAdminRead(req) ? Number(req.query.balance) : 0) || (liveEq !== null ? liveEq : 0);
     // Read-only frontend view: triggerExecution = false
     const result = await analyzePairConfluence(pair, balance, false);
     if (!result) return res.status(404).json({ error: "Pair not eligible" });
@@ -10651,7 +10696,11 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
     const usedMargin = exnAccount ? (exnAccount.usedMargin ?? 0) : 0;
     const availableMargin = hasLiveAccount ? ((exnAccount as any).freeMargin ?? balance) : null;
 
-    res.json({
+    // SEC-002 H1 (read-auth): the full payload (accountId, live balances, open positions
+    // with entry/SL/TP, cooldowns) is admin-only. Unauthenticated callers get an aggregate
+    // status: counts, mode flags and the last-4-masked account id — never levels.
+    const isAdmin = isAdminRead(req);
+    const fullStatus: any = {
       autoTradingEnabled,
       broker: activeTradingConfig.isDemo ? "Exness Trading API Demo" : "Exness Real Account (Standard Cent)",
       primaryBroker: activeTradingConfig.isDemo ? "Exness Trading API (Demo)" : "Exness Direct API (Real Account)",
@@ -10679,7 +10728,28 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       activePairs: INSTITUTIONAL_CORE_PAIRS,
       legacyOpenPositionsCount: legacyCapPositions.length,
       isSimulationMode: exnessAdapter.getIsSimulationMode()
-    });
+    };
+    if (isAdmin) {
+      res.json(fullStatus);
+    } else {
+      res.json({
+        redacted: true,
+        autoTradingEnabled: fullStatus.autoTradingEnabled,
+        broker: fullStatus.broker,
+        activeBroker: fullStatus.activeBroker,
+        tradingMode: fullStatus.tradingMode,
+        isDemo: fullStatus.isDemo,
+        accountType: fullStatus.accountType,
+        accountId: maskAccountId(fullStatus.accountId),
+        hasLiveAccount: fullStatus.hasLiveAccount,
+        openPositionsCount: fullStatus.openPositionsCount,
+        openPositions: (fullStatus.openPositions || []).map(redactPositionRow),
+        maxConcurrent: fullStatus.maxConcurrent,
+        activePairs: fullStatus.activePairs,
+        isSimulationMode: fullStatus.isSimulationMode,
+        note: "Aggregate status only — balances, position levels and cooldowns require admin authentication.",
+      });
+    }
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to fetch broker status" });
   }
@@ -10688,6 +10758,12 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
 // ── Non-Exposing Credentials Status Endpoint ──
 app.get("/api/broker/credentials-status", (req, res) => {
   const creds = exnessAdapter.getCredentialsStatus();
+  // SEC-002 H1: unauthenticated callers learn ONLY whether credentials are configured;
+  // the per-part flags / demo-real mode / discovery URL are admin-only (they told an
+  // anonymous caller exactly which real-money credential parts were loaded).
+  if (!isAdminRead(req)) {
+    return res.json(publicCredentialsStatus(creds));
+  }
   res.json({
     status: creds.configured ? "CONFIGURED" : "MISSING_CREDENTIALS",
     apiKeyConfigured: creds.hasApiKey,
@@ -10818,6 +10894,10 @@ app.get("/api/staleness-log", (req, res) => {
 app.get("/api/health", (req, res) => {
   const limit = parseInt(req.query.limit as string) || 10;
   const now = Date.now();
+  // SEC-002 H1: /api/health disclosed full config, gate counters, telemetry reasons, build
+  // versions and the decision-log path to anonymous callers (6 KB). Unauthenticated callers
+  // now get the public tier only (uptime + aggregate counters); the full payload is admin-only.
+  const healthIsAdmin = isAdminRead(req);
 
   // Signal expiry summary
   const allSignals = loadSignals();
@@ -10831,7 +10911,7 @@ app.get("/api/health", (req, res) => {
   const allTrades = loadTrades();
   const openTrades = allTrades.filter((t: any) => t.status === "Open" && !t.voided);
 
-  res.json({
+  const fullHealthPayload: any = {
     timestamp: new Date().toISOString(),
     session: checkSessionStatus().session,
 
@@ -11000,7 +11080,12 @@ app.get("/api/health", (req, res) => {
         precision: 5,
       },
     },
-  });
+  };
+  if (healthIsAdmin) {
+    res.json(fullHealthPayload);
+  } else {
+    res.json(publicHealthPayload(fullHealthPayload));
+  }
 });
 
 // ===== GLOBAL ERROR HANDLING =====
