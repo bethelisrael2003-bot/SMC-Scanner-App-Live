@@ -206,3 +206,39 @@ export function collapseOpenAliases<T extends { id?: unknown }>(trades: T[]): { 
   const out = trades.filter((_t, i) => !dropIdx.has(i));
   return { trades: out, audit };
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * SERIALIZED WRITER (REV-070 §2 item 1 — the race fix, extracted for testing).
+ *
+ * The incident: saveTrades fired deleteMany({}) + insertMany(all) fire-and-forget,
+ * unserialized. Overlapping saves interleaved delete,delete,insert,insert → 2× rows.
+ * createSerializedWriter() chains every save so they run strictly one at a time;
+ * the writer always persists the LATEST snapshot the reader returns.
+ *
+ * Deterministic in tests: callers may pass a write() that resolves after N ticks.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export type PersistFn<T> = (snapshot: T[]) => Promise<void>;
+
+export interface SerializedWriter<T> {
+  /** Queue a save. Saves run strictly in order; each gets the snapshot at run time. */
+  save(getSnapshot: () => T[]): Promise<void>;
+  /** Resolves when every queued save has finished (test helper / graceful shutdown). */
+  drain(): Promise<void>;
+}
+
+export function createSerializedWriter<T>(persist: PersistFn<T>): SerializedWriter<T> {
+  let chain: Promise<void> = Promise.resolve();
+  return {
+    save(getSnapshot: () => T[]): Promise<void> {
+      chain = chain.then(async () => {
+        const snapshot = getSnapshot();
+        await persist(snapshot);
+      }).catch(() => { /* persist errors never break the chain */ });
+      return chain;
+    },
+    drain(): Promise<void> {
+      return chain;
+    },
+  };
+}

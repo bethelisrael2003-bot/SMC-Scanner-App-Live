@@ -18,7 +18,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
-import { dedupeTradesById, dedupeAudit, rowEvidenceScore, collapseOpenAliases } from "./tradeIdentityDedupe";
+import { dedupeTradesById, dedupeAudit, rowEvidenceScore, collapseOpenAliases, createSerializedWriter } from "./tradeIdentityDedupe";
 
 let passed = 0, failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -140,18 +140,64 @@ function check(name: string, cond: boolean, detail = "") {
 {
   const src = fs.readFileSync(path.join(process.cwd(), "server.ts"), "utf-8");
   check("S1 server.ts imports the dedupe module", /from "\.\/tradeIdentityDedupe"/.test(src));
-  check("S2 saveTrades is a serialized single writer (tradesWriteChain)", /let tradesWriteChain: Promise<void>/.test(src) && /tradesWriteChain = tradesWriteChain\.then/.test(src));
+  check("S2 saveTrades uses the serialized single writer (createSerializedWriter)", /createSerializedWriter/.test(src) && /tradesWriter\.save\(\(\) => tradesMemory\)/.test(src));
   check("S3 hydrate heals duplicate ids + persists heal", /\[TRADES DEDUPE HEAL\]/.test(src) && /__tradesHealPending/.test(src));
   // the old fire-and-forget IIFE must be gone from saveTrades
   const sStart = src.indexOf("function saveTrades(");
   const sEnd = src.indexOf("\nfunction ", sStart + 10);
   const saveFn = src.slice(sStart, sEnd > sStart ? sEnd : sStart + 2200);
-  const chainIdx = saveFn.indexOf("tradesWriteChain = tradesWriteChain.then(async () => {");
-  const delIdx = saveFn.indexOf("await Trade.deleteMany({})");
-  check("S4 deleteMany/insertMany runs inside the serialized chain (not a fire-and-forget IIFE)", chainIdx >= 0 && delIdx > chainIdx);
+  const chainIdx = src.indexOf("createSerializedWriter<any>((snapshot) => persistTradesSnapshot(snapshot))");
+  const delIdx = src.indexOf("await Trade.deleteMany({});");
+  check("S4 deleteMany/insertMany runs inside the serialized writer (not a fire-and-forget IIFE)", chainIdx >= 0 && delIdx > chainIdx && /await Trade\.insertMany\(snapshot/.test(src));
   check("S4b old bare `if (isDbReady()) { (async () =>` shape is gone", !/if \(isDbReady\(\)\) \{\s*\n\s*\(async \(\) => \{/.test(saveFn));
   check("S5 saveTrades dedupes by id on every save", /const deduped = dedupeTradesById\(filtered\)/.test(saveFn));
   check("S6 hydrate runs collapseOpenAliases", /collapseOpenAliases\(dedupedDbTrades/.test(src));
+}
+
+
+// ── R1–R4: REV-070 §2 RUNTIME double-save race regression ───────────────────
+// Two overlapping saves must produce exactly N unique persisted rows — never 2N.
+{
+  // In-memory "table" that mimics Trade.deleteMany + Trade.insertMany semantics:
+  // deleteMany clears the whole table, insertMany appends. Unserialized, two saves
+  // interleave delete,delete,insert(94),insert(94) → 188 rows.
+  let table: any[] = [];
+  let inFlight = 0, maxInFlight = 0;
+  const persist = async (snapshot: any[]) => {
+    inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 5)); // simulate latency so overlaps would collide
+    table = [];
+    await new Promise((r) => setTimeout(r, 1));
+    table = [...snapshot];
+    inFlight--;
+  };
+  const w = createSerializedWriter<any>(persist);
+  const rows = Array.from({ length: 94 }, (_, i) => ({ id: `vtrade_exn_${900000 + i}` }));
+  // fire TWO overlapping saves back-to-back (the exact incident shape)
+  const p1 = w.save(() => rows);
+  const p2 = w.save(() => rows);
+  await Promise.all([p1, p2]);
+  await w.drain();
+  check("R1 two overlapping saves persist exactly N rows (94) — not 2N (188)", table.length === 94);
+  check("R2 writes never ran concurrently (maxInFlight === 1)", maxInFlight === 1);
+
+  // R3: N overlapping saves → N rows, and dedupe inside the snapshot wins
+  table = []; maxInFlight = 0; inFlight = 0;
+  const w2 = createSerializedWriter<any>(persist);
+  const dupRows = [...rows, ...rows]; // 188 rows in the SNAPSHOT (dupes by id)
+  for (let i = 0; i < 5; i++) w2.save(() => dedupeTradesById(dupRows));
+  await w2.drain();
+  check("R3 5 overlapping saves of a 188-row dup snapshot → 94 unique rows", table.length === 94);
+
+  // R4: a save queued with an older snapshot persists the LATEST snapshot (getter at run time)
+  table = [];
+  let current = [{ id: "vtrade_exn_1" }];
+  const w3 = createSerializedWriter<any>(persist);
+  w3.save(() => current);
+  current = [{ id: "vtrade_exn_1" }, { id: "vtrade_exn_2" }]; // newer state arrives while queued
+  w3.save(() => current);
+  await w3.drain();
+  check("R4 writer persists the snapshot current at run time (2 rows, no stale resurrection)", table.length === 2);
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);

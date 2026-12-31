@@ -69,7 +69,7 @@ import {
 import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, MIN_RR_FLOOR, compensateTpForFill } from "./rrPolicy";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { planDecWindowBoot, isDecWindowRow, DEC_WINDOW_START_ISO, DEC_WINDOW_END_ISO } from "./decWindowPolicy";
-import { dedupeTradesById, dedupeAudit, collapseOpenAliases } from "./tradeIdentityDedupe";
+import { dedupeTradesById, dedupeAudit, collapseOpenAliases, createSerializedWriter } from "./tradeIdentityDedupe";
 import { evaluateKronosTrajectory } from "./kronosEngine";
 import { dailyLossBreaker, isEquityPlausible, INTERIM_RISK_CAP_PCT } from "./riskGuards";
 import { emptyT14Counters, mergeT14Counters, recordScan, recordExecBlock, classifyTerminalReason, buildDecisionRecord, initExcursion, updateExcursion, finalizeExcursion, flagTinyStop, guardBitfield, T14_SCHEMA } from "./decisionTelemetry";
@@ -5112,8 +5112,26 @@ function loadTrades(): VirtualTrade[] {
 //      write takes its snapshot from the live tradesMemory at execution time;
 //      (3) a stale caller's snapshot can never resurrect older data because the
 //      writer always replaces from the latest tradesMemory (single source of truth).
-let tradesWriteChain: Promise<void> = Promise.resolve();
+// HOTFIX 2026-12-31 (REV-070 §2): the trade writer is a serialized single-writer
+// (createSerializedWriter from tradeIdentityDedupe.ts — runtime-race-tested there).
+// One save runs at a time; each persists the LATEST tradesMemory snapshot, never a
+// stale caller snapshot, so two overlapping saves can no longer interleave
+// delete,delete,insert,insert (the incident: 184 rows / 89 ids, 977658 ×12).
+const tradesWriter = createSerializedWriter<any>((snapshot) => persistTradesSnapshot(snapshot));
 let tradesWritePending = 0;
+
+async function persistTradesSnapshot(snapshot: any[]): Promise<void> {
+  try {
+    if (snapshot.length > 0) {
+      await Trade.deleteMany({});
+      await Trade.insertMany(snapshot, { ordered: false });
+    } else {
+      await Trade.deleteMany({});
+    }
+  } catch (err: any) {
+    console.error("[ERROR] Failed to save trades to MongoDB:", err.message);
+  }
+}
 
 function saveTrades(trades: VirtualTrade[]) {
   const filtered = trades.filter((t: any) =>
@@ -5131,22 +5149,7 @@ function saveTrades(trades: VirtualTrade[]) {
   } catch {}
   if (isDbReady()) {
     tradesWritePending++;
-    tradesWriteChain = tradesWriteChain.then(async () => {
-      try {
-        // Always persist the LATEST in-memory state (never a stale caller snapshot).
-        const snapshot = tradesMemory;
-        if (snapshot.length > 0) {
-          await Trade.deleteMany({});
-          await Trade.insertMany(snapshot, { ordered: false });
-        } else {
-          await Trade.deleteMany({});
-        }
-      } catch (err: any) {
-        console.error("[ERROR] Failed to save trades to MongoDB:", err.message);
-      } finally {
-        tradesWritePending--;
-      }
-    });
+    tradesWriter.save(() => tradesMemory).finally(() => { tradesWritePending--; });
   }
 }
 
