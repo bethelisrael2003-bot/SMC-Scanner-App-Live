@@ -5598,7 +5598,7 @@ async function runBackgroundCycle() {
       console.error("[BROKER AUTO-INGEST] Error syncing active broker positions:", ingestErr.message);
     }
 
-    const openTrades = trades.filter((t) => t.status === "Open");
+    const openTrades = trades.filter((t) => t.status === "Open" && !(t as any).voided);
 
     // 1. Resolve and update open positions first
     if (openTrades.length > 0) {
@@ -10459,7 +10459,7 @@ app.get("/api/health", (req, res) => {
 
   // Open trades summary
   const allTrades = loadTrades();
-  const openTrades = allTrades.filter((t: any) => t.status === "Open");
+  const openTrades = allTrades.filter((t: any) => t.status === "Open" && !t.voided);
 
   res.json({
     timestamp: new Date().toISOString(),
