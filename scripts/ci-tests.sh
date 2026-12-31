@@ -24,6 +24,7 @@ SUITES=(
   test_rev077_fill_anchored_close
   test_truth_of_record_batch
   test_d11_replay_fixture_mechanism
+  test_qa_batch_d5_d7_d8_d9
   test_rr_policy
   test_ledger_sync_fix
   test_t11_safety_patch

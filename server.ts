@@ -638,6 +638,10 @@ let autoTradingEnabled = false;
 let autoStateResolved = false;
 console.log(`[AUTO-TRADING] Pre-DB seed value: ${preDbSeedValue ? "ON" : "OFF"} (NOT authoritative until Mongo re-resolution; orders blocked until then)`);
 if (autoTradingEnabled !== BOOT_DEFAULT_ENABLED) { console.log(`[AUTO-TRADING] boot default enforced: orders disabled (BOOT_DEFAULT_ENABLED=${BOOT_DEFAULT_ENABLED})`); }
+// QA D9 (label accuracy): this Set is IN-MEMORY ONLY and resets on every restart.
+// Restart persistence for GUARD 4 comes from the Mongo-hydrated trade history scan
+// in isDuplicateSetupInHistory() below (same-pair OPEN rows + same-day same-entry rows),
+// not from this Set. Do not rely on the Set across restarts.
 const executedTradeHashes = new Set<string>();
 const lastExecutionTimes = new Map<string, number>();
 let isExecutionLockActive = false;
@@ -1194,7 +1198,11 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       }
     }
 
-    // ── GUARD 4: Setup Hash Deduplication (Persisted Across Restarts) ─────
+    // ── GUARD 4: Setup Hash Deduplication (session Set + persisted history scan) ─────
+    // Layer 1 (this process only): executedTradeHashes — in-memory, resets on restart.
+    // Layer 2 (persisted): the history scan below reads Mongo-hydrated tradesMemory, so a
+    // same-pair OPEN trade or a same-day trade at the same entry still blocks after a
+    // restart. The old label "(Persisted Across Restarts)" overstated Layer 1 (QA D9).
     const dayKey = todayStr;
     const setupHash = `${trade.pair}:${trade.direction}:${trade.entryPrice.toFixed(3)}:${dayKey}`;
     const hasTodayDuplicateInHistory = loadTrades().some((t: any) => {

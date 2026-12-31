@@ -466,8 +466,15 @@ export function evaluateExnessRisk(
     volumeStep: 0.01,
   };
 
-  // If cent account, contract size is 100x smaller (1,000 for FX, 1 oz for Gold, 50 oz for Silver)
-  const contractSize = isCentAccount ? (baseSpec.contractSize / 100) : baseSpec.contractSize;
+  // QA D8 (double-division fix): a cent-suffixed instrument (XAUUSDc / EURUSDc etc.) ALREADY
+  // carries the cent contract size in EXNESS_INSTRUMENT_SPECS (1 oz gold, 1,000 FX units).
+  // Dividing it again because the account is cent made XAUUSDc 0.01 oz -> 100x over-size.
+  // Rule: the 100x cent adjustment applies ONLY to standard-suffixed specs; a `c` spec is
+  // authoritative as shipped.
+  const isCentSuffixedInstrument = /c$/i.test(cleanInstrument) && !!EXNESS_INSTRUMENT_SPECS[cleanInstrument];
+  const contractSize = (isCentAccount && !isCentSuffixedInstrument)
+    ? (baseSpec.contractSize / 100)
+    : baseSpec.contractSize;
   const spec = {
     ...baseSpec,
     contractSize,
@@ -1565,9 +1572,25 @@ export class ExnessBrokerAdapter {
     if (this.isSimulationMode) {
       const idx = this.simPositions.findIndex((p) => p.positionId === positionId);
       if (idx >= 0) {
+        // QA D5 (partial-close validation): a partial close must leave either NOTHING or a
+        // residual that is still a tradable position (>= volumeMin, step-aligned). Closing
+        // 0.099 of 0.10 used to leave a 0-lot residual and still return true.
         if (volume !== undefined && volume > 0 && volume < this.simPositions[idx].volume) {
+          const posSpec = EXNESS_INSTRUMENT_SPECS[this.simPositions[idx].instrument];
+          const vMin = posSpec?.volumeMin ?? 0.01;
+          const vStep = posSpec?.volumeStep ?? 0.01;
+          const rawResidual = Number((this.simPositions[idx].volume - volume).toFixed(2));
+          if (rawResidual > 0 && rawResidual < vMin) {
+            console.log(`[EXNESS SIM] Rejected partial close of ${volume} on #${positionId}: residual ${rawResidual} < volumeMin ${vMin} would be a 0-lot ghost`);
+            return false;
+          }
+          const stepAligned = Math.abs(Math.round(volume / vStep) * vStep - volume) < 1e-9;
+          if (!stepAligned) {
+            console.log(`[EXNESS SIM] Rejected partial close of ${volume} on #${positionId}: volume not aligned to step ${vStep}`);
+            return false;
+          }
           const closedVol = volume;
-          this.simPositions[idx].volume = Number((this.simPositions[idx].volume - closedVol).toFixed(2));
+          this.simPositions[idx].volume = rawResidual;
           this.simDeals.push({
             dealId: `deal_${Date.now()}`,
             positionId: this.simPositions[idx].positionId,

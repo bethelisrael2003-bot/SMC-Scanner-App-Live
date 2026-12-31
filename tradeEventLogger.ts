@@ -141,6 +141,24 @@ interface PendingAction {
 const pendingActionMap = new Map<string, PendingAction>();
 const PENDING_ACTION_TTL_MS = 15000; // 15 seconds TTL
 
+/**
+ * QA D7 (truth-of-record — stopDistance float artifact): 1.10000 - 1.09000 recorded
+ * 0.010000000000000009, and every derived R inherited the noise. Round the recorded
+ * distance to the instrument's point size at recording time (never to a fixed 5dp:
+ * JPY crosses tick at 0.001, metals at 0.01/0.001). Pure, exported for tests.
+ */
+export function roundStopDistance(entryFillPrice: number, initialSl: number, pair?: string): number {
+  const raw = Math.abs(entryFillPrice - initialSl);
+  const p = (pair || "").toUpperCase();
+  // point size: JPY pairs 3dp, metals 2dp for XAU, 3dp for XAG (conservative: use max decimals)
+  let decimals = 5;
+  if (p.includes("JPY")) decimals = 3;
+  else if (p.includes("XAU")) decimals = 2;
+  else if (p.includes("XAG")) decimals = 3;
+  const factor = Math.pow(10, decimals);
+  return Math.round(raw * factor) / factor;
+}
+
 // JSONL Storage path
 const DATA_DIR = path.join(process.cwd(), "data");
 const EVENTS_FILE = path.join(DATA_DIR, "trade_events.jsonl");
@@ -346,7 +364,8 @@ export const tradeEventLogger = {
       let stopDistance: number | "UNKNOWN" = "UNKNOWN";
 
       if (typeof input.entryFillPrice === "number" && typeof input.initialSl === "number") {
-        stopDistance = Math.abs(input.entryFillPrice - input.initialSl);
+        // QA D7: round to the instrument point size so derived R never inherits float noise
+        stopDistance = roundStopDistance(input.entryFillPrice, input.initialSl, input.pair);
       }
 
       const entry: TradeEventLogEntry = {
