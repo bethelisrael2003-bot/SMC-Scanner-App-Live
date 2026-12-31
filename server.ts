@@ -64,6 +64,7 @@ import {
   repairPhantomCloses,
   isContentAlias,
   repairOpenRowAliases,
+  pickJustFilledPosition,
 } from "./brokerSyncMatch";
 import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, MIN_RR_FLOOR, compensateTpForFill } from "./rrPolicy";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
@@ -1363,8 +1364,14 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     try {
       const postFillSnap = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] as any[] }));
       const cleanInstForFill = exnessAdapter.getInstrumentSymbol(trade.pair);
-      const fillPos = (postFillSnap.positions || []).find((p: any) =>
-        exnessPositionMatchesTrade(p, String(trade.direction), cleanInstForFill)
+      // REV-062 F-1a: deterministic pick — an unrepresented positionId first, then
+      // newest createTime — never a bare instrument+direction find() that could
+      // latch onto a different same-pair position when two are open concurrently.
+      const fillPos = pickJustFilledPosition(
+        postFillSnap.positions || [],
+        String(trade.direction),
+        cleanInstForFill,
+        loadTrades() as any[]
       );
       if (fillPos?.positionId) brokerPosId = String(fillPos.positionId);
       const actualFill = fillPos && typeof fillPos.openPrice === "number" && fillPos.openPrice > 0 ? fillPos.openPrice : null;

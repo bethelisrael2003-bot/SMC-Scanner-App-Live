@@ -35,6 +35,52 @@ export function exnessPositionMatchesTrade(
 }
 
 /**
+ * REV-062 F-1a — deterministic selection of the JUST-FILLED position from a
+ * post-ACK snapshot. `find()` on instrument+direction alone can pick the wrong
+ * position when two same-pair same-direction positions are open concurrently.
+ * Preference order:
+ *   1. position id (or its ledger identity) not yet represented in the local rows
+ *      — the just-filled position is by definition the unrepresented one;
+ *   2. newest createTime (the fill that just happened is the newest);
+ *   3. first match (stable fallback; matches legacy behaviour).
+ * Returns undefined when no position matches instrument+direction.
+ */
+export function pickJustFilledPosition<
+  T extends { positionId?: unknown; instrument?: unknown; direction?: unknown; createTime?: unknown }
+>(
+  positions: T[],
+  tradeDir: string,
+  cleanExnInst: string,
+  ledgerRows: Array<{ id?: unknown; dealReference?: unknown }>
+): T | undefined {
+  const matches = (positions || []).filter((p) => exnessPositionMatchesTrade(p, tradeDir, cleanExnInst));
+  if (matches.length === 0) return undefined;
+  if (matches.length === 1) return matches[0];
+
+  const represented = new Set<string>();
+  for (const row of ledgerRows || []) {
+    const ref = String((row as any)?.dealReference ?? "").trim();
+    const id = String((row as any)?.id ?? "");
+    const m = id.match(/^vtrade_(?:exn|cap)_(.+)$/);
+    if (ref) represented.add(ref);
+    if (m) represented.add(m[1]);
+  }
+  const unrepresented = matches.filter((p) => {
+    const pid = String(p?.positionId ?? "").trim();
+    return pid && !represented.has(pid);
+  });
+  const pool = unrepresented.length > 0 ? unrepresented : matches;
+  const ts = (p: T) => {
+    const t = new Date(String((p as any)?.createTime ?? "")).getTime();
+    return Number.isFinite(t) ? t : -Infinity;
+  };
+  // newest createTime wins; ties keep the first in snapshot order (stable)
+  let best = pool[0];
+  for (const p of pool.slice(1)) if (ts(p) > ts(best)) best = p;
+  return best;
+}
+
+/**
  * Find the Exness OPEN position (snapshot row) that corresponds to this local
  * trade. Identity first (positionId === dealReference), then a case-insensitive
  * instrument+direction match. Returns undefined when the trade is truly not open.
@@ -249,6 +295,22 @@ export function repairOpenRowAliases(
   const audit: AliasRepairAudit = { voidedIds: [], rekeyedIds: [], details: [] };
   const nowIso = new Date().toISOString();
 
+  // REV-062 F-1b — alias-collision guard. Compute the set of ALL live positions'
+  // anchored ids FIRST. A row whose canonical key is some OTHER live position's
+  // anchor must never be voided or re-keyed by this position's pass: with two
+  // same-pair/direction/volume fills opened within the alias window, A's pass
+  // would otherwise void B's anchored row, and B's pass would then re-key A's
+  // row to B's id — one visible row for two positions plus corrupted identity.
+  const anchoredIds = new Set<string>();
+  for (const p of brokerOpenPositions || []) {
+    const pid = String((p as any)?.positionId ?? "").trim();
+    if (pid) anchoredIds.add(pid);
+  }
+  const isOtherPositionsAnchor = (row: any, selfPosId: string): boolean => {
+    const key = posKeyOf(row);
+    return key !== selfPosId && anchoredIds.has(key);
+  };
+
   for (const pos of brokerOpenPositions) {
     const posId = String(pos?.positionId ?? "").trim();
     if (!posId) continue;
@@ -261,7 +323,10 @@ export function repairOpenRowAliases(
 
     const openRows = trades.filter((t) => t && t.status === "Open" && !t.voided);
     const anchored = openRows.find((t) => posKeyOf(t) === posId);
-    const aliases = openRows.filter((t) => posKeyOf(t) !== posId && isContentAlias(t, shape));
+    // F-1b: exclude rows that are another live position's anchored identity.
+    const aliases = openRows.filter(
+      (t) => posKeyOf(t) !== posId && !isOtherPositionsAnchor(t, posId) && isContentAlias(t, shape)
+    );
 
     if (anchored) {
       for (const dup of aliases) {

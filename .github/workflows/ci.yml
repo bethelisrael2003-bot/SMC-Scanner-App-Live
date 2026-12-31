@@ -31,5 +31,8 @@ jobs:
       - name: Required test suites (deterministic, credential-free)
         run: bash scripts/ci-tests.sh
 
+      - name: Credential-hygiene gate (REV-063 F-1c)
+        run: bash scripts/credential-hygiene-check.sh
+
       - name: Bundle check (esbuild — same target as the render build)
         run: npx esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=/tmp/server-ci.cjs

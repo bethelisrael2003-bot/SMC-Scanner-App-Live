@@ -98,3 +98,26 @@ npx tsx test_broker_analytics_separation.ts
 ### 5.3 Friday Auto-Flatten Verification
 * At 20:00 UTC every Friday, check `/api/broker/status` to ensure `openPositionsCount` is `0`.
 * If any manual order remains open, invoke `POST /api/broker/close-position` with the `dealId`.
+
+---
+
+## 6. Credential-Hygiene Gate (REV-063 F-1c — permanent rule)
+
+**Rule:** no migration bundle, archive, share link, or commit may contain `.ssh/`, `.env*` (except the `.env.example` template), private keys, keystores, or credential manifests.
+
+Run the gate before producing or uploading ANY bundle:
+
+```bash
+# working tree (git-tracked + untracked files)
+bash scripts/credential-hygiene-check.sh
+# a directory about to be archived
+bash scripts/credential-hygiene-check.sh /path/to/bundle-dir
+# an archive about to be uploaded/shared
+bash scripts/credential-hygiene-check.sh /path/to/archive.tar.gz
+```
+
+Also wired as `npm run hygiene` and run as a CI step (`.github/workflows/ci.yml`). It prints only paths — never values — and exits non-zero when forbidden material is present.
+
+Context (SEC-001 / REV-063): four CRITICAL exposures on 2026-12-31 all traced to archives and share links that included `.ssh/` and `.env`/`master.env` files. Two known-legacy tracked files (`android/app/smc-scanner-release.keystore`, `android/app/google-services.json`) are reported as warnings only, pending the owner's `git rm --cached` action (SEC-001 C4).
+
+**Deploy-key rule:** a deploy key is generated inside the working sandbox, registered directly with the host, and never archived, uploaded, pasted into chat, or shared via any link. If a key is ever exposed, treat it as burned: revoke and re-issue — never reuse.

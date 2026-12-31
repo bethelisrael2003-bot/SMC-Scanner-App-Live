@@ -23,6 +23,7 @@ import {
   repairPhantomCloses,
   isContentAlias,
   repairOpenRowAliases,
+  pickJustFilledPosition,
 } from "./brokerSyncMatch";
 
 let passed = 0, failed = 0;
@@ -287,6 +288,66 @@ console.log("=== REV-051 ledger-sync fix tests ===");
   ];
   const auditF = repairOpenRowAliases(other, snapBoth, (r) => (r.startsWith("XAG") ? "XAG/USD" : "EUR/USD"));
   check("8f unrelated pair row untouched", other[0].voided !== true && auditF.voidedIds.length === 0 && auditF.rekeyedIds.length === 0);
+}
+
+// ── 9. REV-062 F-1a: deterministic fill-position selection (no bare find()) ──
+{
+  const mk = (pid: string, ct: string, px = 1.05783) => ({ positionId: pid, instrument: "EURUSD", direction: "BUY", openPrice: px, volume: 0.04, createTime: ct });
+  // 9a single match → returned directly
+  const one = pickJustFilledPosition([mk("978955", "2026-12-31T14:00:49Z")], "BUY", "EURUSD", []);
+  check("9a single match returns that position", one?.positionId === "978955");
+  // 9b two same-pair positions; ledger already holds 978955 → the unrepresented one wins (the just-filled)
+  const two = [mk("978955", "2026-12-31T14:00:49Z"), mk("979999", "2026-12-31T14:05:00Z")];
+  const ledger = [{ id: "vtrade_exn_978955", dealReference: "978955" }];
+  const pickB = pickJustFilledPosition(two, "BUY", "EURUSD", ledger);
+  check("9b unrepresented positionId wins (deterministic)", pickB?.positionId === "979999", `got ${pickB?.positionId}`);
+  // 9c both unrepresented → newest createTime wins
+  const pickC = pickJustFilledPosition(two, "BUY", "EURUSD", []);
+  check("9c all unrepresented → newest createTime wins", pickC?.positionId === "979999", `got ${pickC?.positionId}`);
+  // 9d both represented → newest createTime wins (never a bare find())
+  const ledger2 = [{ id: "vtrade_exn_978955" }, { id: "vtrade_exn_979999" }];
+  const pickD = pickJustFilledPosition(two, "BUY", "EURUSD", ledger2);
+  check("9d both represented → newest createTime wins", pickD?.positionId === "979999", `got ${pickD?.positionId}`);
+  // 9e legacy ACK-form ledger id: vtrade_exn_397… does not represent 978955 → the broker-form row still says unrepresented
+  const ledger3 = [{ id: "vtrade_exn_397026313598140416", dealReference: "397026313598140416" }];
+  const pickE = pickJustFilledPosition(two, "BUY", "EURUSD", ledger3);
+  check("9e ACK-form ledger row does not represent either position → newest wins", pickE?.positionId === "979999");
+  // 9f direction mismatch → undefined (never latches a SELL)
+  const pickF = pickJustFilledPosition(two, "SELL", "EURUSD", []);
+  check("9f wrong direction → undefined", pickF === undefined);
+}
+
+// ── 10. REV-062 F-1b: alias-collision guard (two live positions, similar shapes) ──
+{
+  // Two positions A(978955) & B(979999): same pair/direction/volume, entries within 0.5%, 90s apart.
+  // Rows: A anchored (978955), B anchored (979999) — repair must void NOTHING and rekey NOTHING.
+  const rows: any[] = [
+    { id: "vtrade_exn_978955", dealReference: "978955", status: "Open", pair: "EUR/USD", direction: "BUY", size: 0.04, entryPrice: 1.05783, timestamp: "2026-12-31T14:00:49Z" },
+    { id: "vtrade_exn_979999", dealReference: "979999", status: "Open", pair: "EUR/USD", direction: "BUY", size: 0.04, entryPrice: 1.05790, timestamp: "2026-12-31T14:02:19Z" },
+  ];
+  const snap = [
+    { positionId: "978955", instrument: "EURUSD", direction: "BUY", openPrice: 1.05783, volume: 0.04, createTime: "2026-12-31T14:00:49Z" },
+    { positionId: "979999", instrument: "EURUSD", direction: "BUY", openPrice: 1.05790, volume: 0.04, createTime: "2026-12-31T14:02:19Z" },
+  ];
+  const auditA = repairOpenRowAliases(rows, snap, () => "EUR/USD");
+  const vis = rows.filter((t) => !t.voided);
+  check("10a collision guard: both anchored rows survive, nothing voided", auditA.voidedIds.length === 0 && vis.length === 2, JSON.stringify(auditA.voidedIds));
+  check("10b collision guard: nothing re-keyed", auditA.rekeyedIds.length === 0 && rows[0].id === "vtrade_exn_978955" && rows[1].id === "vtrade_exn_979999");
+  // 10c one extra true alias (ACK-form) added → only the alias is voided, both anchors survive
+  const rows2: any[] = [
+    ...rows.map((r) => ({ ...r })),
+    { id: "vtrade_exn_397026313598140416", dealReference: "397026313598140416", status: "Open", pair: "EUR/USD", direction: "BUY", size: 0.04, entryPrice: 1.05777, timestamp: "2026-12-31T14:00:49.7Z" },
+  ];
+  const auditB = repairOpenRowAliases(rows2, snap, () => "EUR/USD");
+  const visB = rows2.filter((t) => !t.voided);
+  check("10c with a true ACK-form alias: only the alias is voided (1), both anchors survive", auditB.voidedIds.length === 1 && visB.length === 2, `voided=${auditB.voidedIds.length} vis=${visB.length}`);
+  check("10d the voided row is the ACK-form alias, not an anchor", rows2[2].voided === true && rows2[0].voided !== true && rows2[1].voided !== true);
+  // 10e only B anchored exists, A's row missing → A gets no re-key from B's alias pool (B's row is B's anchor)
+  const rows3: any[] = [
+    { id: "vtrade_exn_979999", dealReference: "979999", status: "Open", pair: "EUR/USD", direction: "BUY", size: 0.04, entryPrice: 1.05790, timestamp: "2026-12-31T14:02:19Z" },
+  ];
+  const auditC = repairOpenRowAliases(rows3, snap, () => "EUR/USD");
+  check("10e position without any row does not steal the other's anchor (no rekey, no void)", auditC.rekeyedIds.length === 0 && auditC.voidedIds.length === 0 && rows3[0].id === "vtrade_exn_979999", JSON.stringify(auditC.details));
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
