@@ -21,6 +21,8 @@ import {
   findExistingTradeForPosition,
   isPhantomCloseFor,
   repairPhantomCloses,
+  isContentAlias,
+  repairOpenRowAliases,
 } from "./brokerSyncMatch";
 
 let passed = 0, failed = 0;
@@ -222,6 +224,69 @@ console.log("=== REV-051 ledger-sync fix tests ===");
   check("7i live state: degenerate Closed-WIN twin VOIDED (sibling found via canonical key)", liveState[1].voided === true && liveState[1].voidReason === "PHANTOM_CLOSE_REV-051");
   check("7j live state: exactly ONE visible row and it is Open", vis.length === 1 && vis[0].status === "Open", JSON.stringify(vis.map((v: any) => v.status)));
   check("7k void evidence marks the degenerate case", String(liveState[1].voidEvidence?.claimedClosePrice) === "3555.195" && Boolean(liveState[1].voidEvidence?.brokerPositionStillOpen));
+}
+
+// ── 8. REV-056 §3: cross-form duplicate OPEN rows (ACK opId form vs positionId form) ──
+{
+  // 8a identity predicate
+  const a = { pair: "EUR/USD", direction: "BUY", size: 0.04, entryPrice: 1.05777, timestamp: "2026-12-31T14:00:49.749Z" };
+  const b = { pair: "EUR/USD", direction: "buy", size: 0.04, entryPrice: 1.05783, timestamp: "2026-12-31T14:00:49.556Z" };
+  check("8a alias by content: same pair/dir/volume, entry 0.006% apart, 0.2s apart → true", isContentAlias(a, b) === true);
+  check("8a2 different direction → false", isContentAlias(a, { ...b, direction: "sell" }) === false);
+  check("8a3 different volume → false", isContentAlias(a, { ...b, size: 0.02 }) === false);
+  check("8a4 entry 1% apart → false", isContentAlias(a, { ...b, entryPrice: 1.07 }) === false);
+  check("8a5 10 minutes apart → false", isContentAlias(a, { ...b, timestamp: "2026-12-31T14:10:49.556Z" }) === false);
+
+  // 8b the exact live EUR/USD two-row state at 14:53Z → anchored wins, alias voided
+  const eurRows: any[] = [
+    { id: "vtrade_exn_397026313598140416", dealReference: "397026313598140416", status: "Open", pair: "EUR/USD", direction: "BUY", size: 0.04, entryPrice: 1.05777, timestamp: "2026-12-31T14:00:49.749Z", tp1: 1.06155 },
+    { id: "vtrade_exn_978955", dealReference: "978955", status: "Open", pair: "EUR/USD", direction: "BUY", size: 0.04, entryPrice: 1.05783, timestamp: "2026-12-31T14:00:49.556+00:00", tp1: 1.06076 },
+  ];
+  const snapEur = [{ positionId: "978955", instrument: "EURUSD", direction: "BUY", openPrice: 1.05783, volume: 0.04, createTime: "2026-12-31T14:00:49.556+00:00" }];
+  const auditB = repairOpenRowAliases(eurRows, snapEur, () => "EUR/USD");
+  const visB = eurRows.filter((t) => !t.voided);
+  check("8b live 2-row state: alias row VOIDED with audit reason", eurRows[0].voided === true && eurRows[0].voidReason === "DUPLICATE_OPEN_ROW_REV-056");
+  check("8b2 exactly ONE visible Open row remains (the broker-pointing one)", visB.length === 1 && visB[0].id === "vtrade_exn_978955");
+  check("8b3 void evidence points at survivor + broker position", eurRows[0].voidEvidence?.duplicateOf === "vtrade_exn_978955" && eurRows[0].voidEvidence?.brokerPositionId === "978955");
+
+  // 8c NO anchored row exists (only the ACK-form row) → RE-KEY instead of voiding
+  const onlyAlias: any[] = [
+    { id: "vtrade_exn_397037886794366976", dealReference: "397037886794366976", status: "Open", pair: "XAG/USD", direction: "SELL", size: 0.01, entryPrice: 43.07, timestamp: "2026-12-31T14:46:49.035Z" },
+  ];
+  const snapXag = [{ positionId: "979442", instrument: "XAGUSD", direction: "SELL", openPrice: 43.113, volume: 0.01, createTime: "2026-12-31T14:46:48.821+00:00" }];
+  const auditC = repairOpenRowAliases(onlyAlias, snapXag, () => "XAG/USD");
+  check("8c lone ACK-form row is RE-KEYED to the broker position id", onlyAlias[0].id === "vtrade_exn_979442" && onlyAlias[0].dealReference === "979442");
+  check("8c2 rekey audit records the old identity", onlyAlias[0].identityResolvedFrom?.oldId === "vtrade_exn_397037886794366976");
+  check("8c3 row stays visible (not voided)", onlyAlias[0].voided !== true && auditC.rekeyedIds.length === 1);
+
+  // 8d both live positions at once (the 14:53Z state: 4 Open rows, 2 positions)
+  const fourRows: any[] = [
+    { id: "vtrade_exn_397037886794366976", dealReference: "397037886794366976", status: "Open", pair: "XAG/USD", direction: "SELL", size: 0.01, entryPrice: 43.07, timestamp: "2026-12-31T14:46:49.035Z" },
+    { id: "vtrade_exn_979442", dealReference: "979442", status: "Open", pair: "XAG/USD", direction: "SELL", size: 0.01, entryPrice: 43.113, timestamp: "2026-12-31T14:46:48.821+00:00" },
+    { id: "vtrade_exn_397026313598140416", dealReference: "397026313598140416", status: "Open", pair: "EUR/USD", direction: "BUY", size: 0.04, entryPrice: 1.05777, timestamp: "2026-12-31T14:00:49.749Z" },
+    { id: "vtrade_exn_978955", dealReference: "978955", status: "Open", pair: "EUR/USD", direction: "BUY", size: 0.04, entryPrice: 1.05783, timestamp: "2026-12-31T14:00:49.556+00:00" },
+  ];
+  const snapBoth = [
+    { positionId: "978955", instrument: "EURUSD", direction: "BUY", openPrice: 1.05783, volume: 0.04, createTime: "2026-12-31T14:00:49.556+00:00" },
+    { positionId: "979442", instrument: "XAGUSD", direction: "SELL", openPrice: 43.113, volume: 0.01, createTime: "2026-12-31T14:46:48.821+00:00" },
+  ];
+  const auditD = repairOpenRowAliases(fourRows, snapBoth, (r) => (r.startsWith("XAG") ? "XAG/USD" : "EUR/USD"));
+  const visD = fourRows.filter((t) => !t.voided);
+  check("8d 4 Open rows → exactly 2 visible (one per broker position)", visD.length === 2, JSON.stringify(visD.map((v: any) => v.id)));
+  check("8d2 survivors are the broker-pointing rows", visD.map((v: any) => v.id).sort().join(",") === "vtrade_exn_978955,vtrade_exn_979442", visD.map((v: any) => v.id).join(","));
+  check("8d3 both aliases voided with reason", fourRows[0].voidReason === "DUPLICATE_OPEN_ROW_REV-056" && fourRows[2].voidReason === "DUPLICATE_OPEN_ROW_REV-056");
+  check("8d4 audit lists 2 voided, 0 rekeyed", auditD.voidedIds.length === 2 && auditD.rekeyedIds.length === 0);
+
+  // 8e idempotent: a second run changes nothing
+  const auditE = repairOpenRowAliases(fourRows, snapBoth, (r) => (r.startsWith("XAG") ? "XAG/USD" : "EUR/USD"));
+  check("8e second run is a no-op (no new voids/rekeys)", auditE.voidedIds.length === 0 && auditE.rekeyedIds.length === 0);
+
+  // 8f an unrelated Open row on another pair is never touched
+  const other: any[] = [
+    { id: "vtrade_exn_888888", dealReference: "888888", status: "Open", pair: "GBP/JPY", direction: "BUY", size: 0.01, entryPrice: 208.5, timestamp: "2026-12-31T14:00:00Z" },
+  ];
+  const auditF = repairOpenRowAliases(other, snapBoth, (r) => (r.startsWith("XAG") ? "XAG/USD" : "EUR/USD"));
+  check("8f unrelated pair row untouched", other[0].voided !== true && auditF.voidedIds.length === 0 && auditF.rekeyedIds.length === 0);
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);

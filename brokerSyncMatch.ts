@@ -190,6 +190,114 @@ export function posKeyOf(t: any): string {
   return id;
 }
 
+// ── REV-056 §3: CROSS-FORM DUPLICATE OPEN ROWS ─────────────────────────────
+// executeDemoTrade records a new fill under the order-ACK operationId (long form,
+// e.g. 397026313598140416) while the snapshot ingest keys the SAME broker position
+// by its positionId (e.g. 978955). Canonical keys differ → two Open rows for one
+// position (observed live on 2026-12-31 for EUR/USD 978955 and XAG/USD 979442).
+// The alias cannot be derived from ids (the ACK id is never echoed by the
+// snapshot); it is inferred from the position's own content: same pair, same
+// direction, same volume, entry within tolerance, opened within a short window.
+
+/** Content-alias predicate: could rows a and b be two representations of ONE
+ * broker position? Conservative: instrument + direction + volume must match
+ * exactly, entry within `entryTolRel` (relative), timestamps within `windowMs`. */
+export function isContentAlias(
+  a: { pair?: unknown; direction?: unknown; size?: unknown; entryPrice?: unknown; timestamp?: unknown },
+  b: { pair?: unknown; direction?: unknown; size?: unknown; entryPrice?: unknown; timestamp?: unknown },
+  opts?: { entryTolRel?: number; windowMs?: number }
+): boolean {
+  const entryTolRel = opts?.entryTolRel ?? 0.005; // 0.5% of price
+  const windowMs = opts?.windowMs ?? 120_000;      // 2 minutes
+  if (String(a?.pair ?? "") !== String(b?.pair ?? "")) return false;
+  if (normDir(a?.direction) === null || normDir(a?.direction) !== normDir(b?.direction)) return false;
+  const sa = Number(a?.size), sb = Number(b?.size);
+  if (!Number.isFinite(sa) || !Number.isFinite(sb) || Math.abs(sa - sb) > 1e-9) return false;
+  const ea = Number(a?.entryPrice), eb = Number(b?.entryPrice);
+  if (!Number.isFinite(ea) || !Number.isFinite(eb) || ea <= 0 || eb <= 0) return false;
+  if (Math.abs(ea - eb) / Math.max(ea, eb) > entryTolRel) return false;
+  const ta = new Date(String(a?.timestamp ?? "")).getTime();
+  const tb = new Date(String(b?.timestamp ?? "")).getTime();
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return false;
+  return Math.abs(ta - tb) <= windowMs;
+}
+
+export interface AliasRepairAudit {
+  voidedIds: string[];
+  rekeyedIds: string[];
+  details: Array<Record<string, unknown>>;
+}
+
+/**
+ * REV-056 §3 — alias repair for cross-form duplicate OPEN rows.
+ *
+ * For each live broker OPEN position (snapshot row with positionId):
+ *  1. anchored row = an Open row whose canonical key IS that positionId;
+ *  2. alias rows  = other Open rows that content-match the position;
+ *  3. if anchored exists → each alias row is VOIDED (audit
+ *     DUPLICATE_OPEN_ROW_REV-056) so exactly one visible row remains;
+ *  4. if NO anchored row exists → the best alias row is RE-KEYED to the broker
+ *     position identity (dealReference=positionId, id=vtrade_exn_<positionId>,
+ *     audit fields kept) instead of voiding it — the position stays represented.
+ * Rows that do not match any live position content-wise are left alone.
+ */
+export function repairOpenRowAliases(
+  trades: any[],
+  brokerOpenPositions: Array<{ positionId?: unknown; instrument?: unknown; direction?: unknown; openPrice?: unknown; volume?: unknown; createTime?: unknown }>,
+  instToPair: (rawInst: string) => string
+): AliasRepairAudit {
+  const audit: AliasRepairAudit = { voidedIds: [], rekeyedIds: [], details: [] };
+  const nowIso = new Date().toISOString();
+
+  for (const pos of brokerOpenPositions) {
+    const posId = String(pos?.positionId ?? "").trim();
+    if (!posId) continue;
+    const pair = instToPair(String(pos?.instrument ?? ""));
+    const dir = normDir(pos?.direction);
+    if (!dir) continue;
+    const vol = Number(pos?.volume);
+    const openPx = Number(pos?.openPrice);
+    const shape = { pair, direction: dir, size: vol, entryPrice: openPx, timestamp: pos?.createTime };
+
+    const openRows = trades.filter((t) => t && t.status === "Open" && !t.voided);
+    const anchored = openRows.find((t) => posKeyOf(t) === posId);
+    const aliases = openRows.filter((t) => posKeyOf(t) !== posId && isContentAlias(t, shape));
+
+    if (anchored) {
+      for (const dup of aliases) {
+        dup.voided = true;
+        dup.voidReason = "DUPLICATE_OPEN_ROW_REV-056";
+        dup.voidedAt = nowIso;
+        dup.voidEvidence = { duplicateOf: anchored.id, brokerPositionId: posId, aliasBy: "content+snapshot" };
+        audit.voidedIds.push(String(dup.id));
+        audit.details.push({ id: dup.id, action: "voided-alias-open", brokerPositionId: posId, survivor: anchored.id });
+      }
+    } else if (aliases.length > 0) {
+      // No broker-pointing row yet → re-key the best alias as the position's row.
+      const best = aliases.sort((x, y) => new Date(String(x.timestamp)).getTime() - new Date(String(y.timestamp)).getTime())[0];
+      const oldId = String(best.id);
+      const oldRef = String(best.dealReference ?? "");
+      best.dealReference = posId;
+      best.id = `vtrade_exn_${posId}`;
+      best.identityResolvedFrom = { oldId, oldDealReference: oldRef, brokerPositionId: posId, at: nowIso };
+      best.updatedAt = nowIso;
+      audit.rekeyedIds.push(oldId);
+      audit.details.push({ id: oldId, action: "rekeyed-to-broker-position", brokerPositionId: posId, newId: best.id });
+      // any further aliases beyond the best one are still duplicates
+      for (const dup of aliases.slice(1)) {
+        dup.voided = true;
+        dup.voidReason = "DUPLICATE_OPEN_ROW_REV-056";
+        dup.voidedAt = nowIso;
+        dup.voidEvidence = { duplicateOf: best.id, brokerPositionId: posId, aliasBy: "content+snapshot" };
+        audit.voidedIds.push(String(dup.id));
+        audit.details.push({ id: dup.id, action: "voided-alias-open", brokerPositionId: posId, survivor: best.id });
+      }
+    }
+  }
+
+  return audit;
+}
+
 export function repairPhantomCloses(
   trades: any[],
   brokerOpenPositions: Array<{ positionId?: unknown; instrument?: unknown; direction?: unknown; openPrice?: unknown; stopLossPrice?: unknown; takeProfitPrice?: unknown; volume?: unknown; createTime?: unknown }>,

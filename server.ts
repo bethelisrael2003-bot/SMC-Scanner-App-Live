@@ -62,6 +62,8 @@ import {
   findExistingTradeForPosition,
   isPhantomCloseFor,
   repairPhantomCloses,
+  isContentAlias,
+  repairOpenRowAliases,
 } from "./brokerSyncMatch";
 import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, MIN_RR_FLOOR, compensateTpForFill } from "./rrPolicy";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
@@ -1353,12 +1355,17 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     // Deal 978955 (2026-12-31): anchor 1.05777 → TP 1.06155, actual fill 1.05783 → 1.908R.
     // Read the ACTUAL fill from the broker snapshot and, if the placed TP realises less
     // than the 2R floor from it, amend the broker TP to exactly entry ± 2R (never tighter).
+    // REV-056 §3: the same snapshot read also yields the broker POSITION id — the true
+    // identity for the local row (the ACK operationId is a long-form id the snapshot
+    // never echoes, which is why duplicate Open rows appeared).
+    let brokerPosId: string | null = null;
     try {
       const postFillSnap = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] as any[] }));
       const cleanInstForFill = exnessAdapter.getInstrumentSymbol(trade.pair);
       const fillPos = (postFillSnap.positions || []).find((p: any) =>
         exnessPositionMatchesTrade(p, String(trade.direction), cleanInstForFill)
       );
+      if (fillPos?.positionId) brokerPosId = String(fillPos.positionId);
       const actualFill = fillPos && typeof fillPos.openPrice === "number" && fillPos.openPrice > 0 ? fillPos.openPrice : null;
       if (actualFill !== null) {
         const comp = compensateTpForFill({
@@ -1403,7 +1410,12 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     const currentTrades = loadTrades();
 
     const newVirtualTrade: VirtualTrade = {
-      id: `vtrade_exn_${dealRef}`,
+      // REV-056 §3 root-cause fix: the broker ACK operationId is NOT the position
+      // identity (the snapshot keys by positionId, e.g. 978955/979442 — the ACK is
+      // the long 397… form). Keying the row by the ACK id made the snapshot ingest
+      // mint a second row for the same position (4 Open rows for 2 positions on
+      // 2026-12-31). Use the broker positionId when the post-fill snapshot has it.
+      id: `vtrade_exn_${brokerPosId || dealRef}`,
       pair: trade.pair,
       direction: trade.direction,
       grade: trade.grade || "A",
@@ -1419,7 +1431,8 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       updatedAt: new Date().toISOString(),
       breakevenTriggered: false,
       rrGained: 0,
-      dealReference: dealRef,
+      // REV-056 §3: broker position identity first (snapshot), ACK opId only as fallback.
+      dealReference: brokerPosId || dealRef,
       broker: "exness",
       size: dealLots,
       initialSize: dealLots,
@@ -1435,7 +1448,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     try {
       tradeEventLogger.logTradeOpen({
         tradeId: newVirtualTrade.id,
-        dealReference: dealRef,
+        dealReference: brokerPosId || dealRef,
         broker: "exness",
         pair: trade.pair,
         direction: trade.direction as "BUY" | "SELL",
@@ -1463,7 +1476,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       session: `Lots: ${dealLots} | SL: ${stopLevel} | TP: ${profitLevel1} (Full Position)`
     }).catch(() => {});
 
-    return { success: true, dealReference: dealRef };
+    return { success: true, dealReference: brokerPosId || dealRef };
   } catch (err: any) {
     console.error(`${execTag} Critical execution error on ${trade.pair}:`, err);
     return { success: false, reason: err.message };
@@ -5562,6 +5575,20 @@ async function runBackgroundCycle() {
       }
     } catch (repairErr: any) {
       console.warn("[PHANTOM REPAIR] Non-blocking error:", repairErr?.message || repairErr);
+    }
+
+    // REV-056 §3: alias repair — cross-form duplicate OPEN rows (ACK opId form vs
+    // broker positionId form for the SAME position). Same snapshot read, audit-annotated.
+    try {
+      const exnSnapAlias = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] }));
+      const curTradesAlias = loadTrades();
+      const aliasAudit = repairOpenRowAliases(curTradesAlias, exnSnapAlias.positions || [], (raw) => EXNESS_TO_APEX_MAP[raw] || EXNESS_TO_APEX_MAP[String(raw).replace(/c$/i, "")] || String(raw).replace(/c$/i, ""));
+      if (aliasAudit.voidedIds.length || aliasAudit.rekeyedIds.length) {
+        saveTrades(curTradesAlias);
+        console.log(`[ALIAS REPAIR] voided=${aliasAudit.voidedIds.length} rekeyed=${aliasAudit.rekeyedIds.length} :: ${JSON.stringify(aliasAudit.details).slice(0, 400)}`);
+      }
+    } catch (aliasErr: any) {
+      console.warn("[ALIAS REPAIR] Non-blocking error:", aliasErr?.message || aliasErr);
     }
 
     // 0B. ACTIVE BROKER POSITION WATCHER (PURE SET-AND-FORGET)
