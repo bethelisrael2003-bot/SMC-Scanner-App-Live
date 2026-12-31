@@ -102,3 +102,76 @@ function round(v: number, p: number): number {
   const f = Math.pow(10, p);
   return Math.round(v * f) / f;
 }
+
+// ── REV-052 §2.2: ONE declared, frozen causal ceiling set ──────────────────
+// BUY  → prior COMPLETED day D1 pivots R1 = 2P − L, R2 = P + (H − L)
+// SELL → prior COMPLETED day D1 pivots S1 = 2P − H, S2 = P − (H − L)
+//        where P = (H + L + C) / 3 of that day
+// PLUS the prior-20-completed-H1-bars extreme (high for BUY, low for SELL).
+// The gate passes iff ANY declared level sits at or beyond entry ± minRr·risk.
+export interface RrBar { high: number; low: number; close: number; time?: string | number }
+
+export interface DeclaredCeiling {
+  ceiling: number | null;
+  label: string;
+  levels: Array<{ label: string; price: number }>;
+}
+
+function barTimeMs(t: string | number | undefined): number | null {
+  if (t === undefined || t === null) return null;
+  if (typeof t === "number") return t < 1e12 ? t * 1000 : t;
+  const ms = new Date(t).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function declaredCeilings(params: {
+  direction: RrDirection;
+  entry: number;
+  d1?: RrBar[];
+  h1?: RrBar[];
+  nowMs?: number;
+}): DeclaredCeiling {
+  const { direction, entry } = params;
+  const levels: Array<{ label: string; price: number }> = [];
+
+  // 1) prior-day D1 pivots — skip the still-forming bar (today).
+  const d1 = params.d1 || [];
+  if (d1.length >= 2) {
+    let idx = d1.length - 1;
+    const last = d1[idx];
+    const nowMs = params.nowMs ?? Date.now();
+    const lt = barTimeMs(last.time);
+    const isToday = lt !== null && new Date(lt).toISOString().slice(0, 10) === new Date(nowMs).toISOString().slice(0, 10);
+    if (lt === null || isToday) idx -= 1; // forming bar (or unknown time) → use the completed day before it
+    if (idx >= 0) {
+      const b = d1[idx];
+      const P = (b.high + b.low + b.close) / 3;
+      if (direction === "BUY") {
+        levels.push({ label: "D1_R1", price: 2 * P - b.low });
+        levels.push({ label: "D1_R2", price: P + (b.high - b.low) });
+      } else {
+        levels.push({ label: "D1_S1", price: 2 * P - b.high });
+        levels.push({ label: "D1_S2", price: P - (b.high - b.low) });
+      }
+    }
+  }
+
+  // 2) prior-20 completed H1 bars extreme (drop the last/forming bar).
+  const h1 = params.h1 || [];
+  if (h1.length >= 2) {
+    const completed = h1.slice(0, -1).slice(-20);
+    if (completed.length > 0) {
+      if (direction === "BUY") {
+        levels.push({ label: "H1_20_HIGH", price: Math.max(...completed.map((b) => b.high)) });
+      } else {
+        levels.push({ label: "H1_20_LOW", price: Math.min(...completed.map((b) => b.low)) });
+      }
+    }
+  }
+
+  // ceiling = the FURTHEST declared level in the favorable direction beyond entry.
+  const fav = levels.filter((l) => (direction === "BUY" ? l.price > entry : l.price < entry));
+  if (fav.length === 0) return { ceiling: null, label: "none", levels };
+  const best = fav.reduce((a, b) => (direction === "BUY" ? (b.price > a.price ? b : a) : (b.price < a.price ? b : a)));
+  return { ceiling: round(best.price, 5), label: best.label, levels };
+}

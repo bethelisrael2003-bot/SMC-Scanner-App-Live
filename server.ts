@@ -9761,6 +9761,7 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
   let confluenceGrade: "A+" | "A" | "B+" | "WAIT" = "WAIT";
   let activeSetup: any = null;
   let execOutcome14: { success: boolean; reason?: string } | null = null;
+  let rrGateInfo: any = null; // REV-052 §2.2: per-signal 2R gate telemetry (structCeiling, plannedRR, outcome)
   let riskPct = 0;
   let confidencePct = totalScore;
   let reasoning = "";
@@ -9898,17 +9899,30 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
     if (triggerExecution && autoStateResolved && canExecuteOrders({ resolved: autoStateResolved, enabled: autoTradingEnabled }) && (confluenceGrade === "A+" || confluenceGrade === "A")) {
       try {
         // ── OWNER DIRECTIVE (2026-12-31): every trade must be at least 1:2 ──
-        // Option "both": (b) skip setups whose own structure cannot support a 2R target.
-        // The setup's runner target (tp2) is the structural ceiling from THIS entry.
+        // Option "both", REV-052 §2.2: (b) skip setups whose DECLARED structure
+        // cannot support a 2R target. Declared ceiling set (frozen, same for every
+        // pair): prior COMPLETED day D1 pivots (R1/R2 BUY · S1/S2 SELL) ∪ prior-20
+        // completed H1 extreme. Gate passes iff any declared level is >= entry ± 2R.
+        const ceils = declaredCeilings({
+          direction: activeSetup.direction as "BUY" | "SELL",
+          entry: entryPrice,
+          d1: d1.map(toCandle),
+          h1: h1.map(toCandle),
+        });
         const rrStructure = structuralRrCheck({
           direction: activeSetup.direction as "BUY" | "SELL",
           entry: entryPrice,
           sl,
-          ceiling: tp2,
+          ceiling: ceils.ceiling,
           minRr: MIN_RR_FLOOR,
         });
+        rrGateInfo = {
+          structCeiling: ceils.ceiling, structCeilingLabel: ceils.label,
+          plannedRR: rrStructure.achievableRr, gate: rrStructure.ok ? "PASS" : "RR_GATE",
+          levels: ceils.levels,
+        };
         if (!rrStructure.ok) {
-          console.log(`[OWNER DIRECTIVE 1:2] 🚫 SKIP ${pair}: ${rrStructure.reason}`);
+          console.log(`[OWNER DIRECTIVE 1:2] 🚫 SKIP ${pair}: ${rrStructure.reason} (ceiling ${ceils.ceiling} ${ceils.label})`);
           execOutcome14 = { success: false, reason: `RR_STRUCTURE_GATE: ${rrStructure.reason}` };
         } else {
         console.log(`[OWNER DIRECTIVE 1:2] ✅ ${pair}: ${rrStructure.reason} — proceeding`);
@@ -9982,6 +9996,7 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
     gradeBEngine,
     gradeCEngine,
     confluenceGrade,
+    rrGate: rrGateInfo,
     confidencePct: totalScore,
     score: totalScore,
     riskPct,
@@ -10069,9 +10084,16 @@ function t14Telemetry(pair: string, res: any, triggerExecution: boolean, balance
     // Decision-log + exclusive counters only for background scans (triggerExecution true).
     if (!triggerExecution) return;
     let code: any = classifyTerminalReason(res?.confluenceGrade || "-", res?.reasoning || "");
+    // REV-052 §2.2: a 2R structure-gate skip is ITS OWN terminal reason (RR_GATE) —
+    // it is NOT an exec block (no order was attempted) and never enters execBlock.
+    const rrGateSkip = typeof execOutcome?.reason === "string" && execOutcome.reason.startsWith("RR_STRUCTURE_GATE");
     if (code === "EXECUTED" && execOutcome && !execOutcome.success) {
-      code = "EXEC_BLOCKED";
-      recordExecBlock(t14, pair, execOutcome.reason || "unknown", new Date().toISOString(), res?.confluenceGrade || "-");
+      if (rrGateSkip) {
+        code = "RR_GATE";
+      } else {
+        code = "EXEC_BLOCKED";
+        recordExecBlock(t14, pair, execOutcome.reason || "unknown", new Date().toISOString(), res?.confluenceGrade || "-");
+      }
     }
     recordScan(t14, pair, res?.confluenceGrade || "-", code);
     const stale = t14.feedQuality.lastFeedAgeSec !== null && t14.feedQuality.lastFeedAgeSec > 15 * 60;
@@ -10080,7 +10102,7 @@ function t14Telemetry(pair: string, res: any, triggerExecution: boolean, balance
       ts_utc: new Date().toISOString(), pair, confluence: res, reasonCode: code,
       equityFetched: balance || null,
       riskTargetUsd: (res?.cashRisk ?? null),
-      lotInputs: { multiplier: res?.riskPct ?? null, stopDistPips: res?.slPips ?? null },
+      lotInputs: { multiplier: res?.riskPct ?? null, stopDistPips: res?.slPips ?? null, structCeiling: res?.rrGate?.structCeiling ?? null, structCeilingLabel: res?.rrGate?.structCeilingLabel ?? null, plannedRR: res?.rrGate?.plannedRR ?? null, rrGate: res?.rrGate?.gate ?? null },
       guards: { dataGuardFail: stale, sessionOff: /market closed|session/i.test(res?.reasoning || ""), newsLockout: /news lockout/i.test(res?.reasoning || ""), entryMissed: /entry missed/i.test(res?.reasoning || "") },
       dataQuality: { feedAgeSec: t14.feedQuality.lastFeedAgeSec, http429: http429recent, staleFlag: stale },
       session: checkSessionStatus().session || "?",

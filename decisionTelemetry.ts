@@ -29,6 +29,7 @@ export const T14_REASONS = [
   "GRADE_BELOW_A",       // B+ setup not executable by rule
   "EXECUTED",            // order placed
   "EXEC_BLOCKED",        // execution attempted but blocked (dup/breaker/lot/etc.)
+  "RR_GATE",             // REV-052 §2.2: 2R structure gate skip (owner 1:2 directive) — no order attempted
 ] as const;
 export type T14Reason = (typeof T14_REASONS)[number];
 
@@ -134,7 +135,7 @@ export interface DecisionRecordInput {
   reasonCode: T14Reason;
   equityFetched: number | null;  // live equity in account currency (USC)
   riskTargetUsd: number | null;  // $ target after 1% cap
-  lotInputs: { multiplier?: number | null; stopDistPips?: number | null } ;
+  lotInputs: { multiplier?: number | null; stopDistPips?: number | null; structCeiling?: number | null; structCeilingLabel?: string | null; plannedRR?: number | null; rrGate?: string | null } ;
   guards: Partial<GuardBits>;
   dataQuality: { feedAgeSec?: number | null; http429?: boolean; staleFlag?: boolean };
   session: string;
@@ -157,7 +158,7 @@ export function buildDecisionRecord(inp: DecisionRecordInput): any {
     would_be: inp.wouldBe || { entry: c.entryPrice ?? null, sl: c.sl ?? null, tp: [c.tp1 ?? null, c.tp2 ?? null, c.tp3 ?? null] },
     equity_fetched: inp.equityFetched ?? null,
     risk_target_usd: inp.riskTargetUsd ?? null,
-    lot_inputs: { multiplier: inp.lotInputs.multiplier ?? null, stop_dist_pips: inp.lotInputs.stopDistPips ?? null, lot: c.lotSize ?? null, cash_risk: c.cashRisk ?? null, sl_pips: c.slPips ?? null },
+    lot_inputs: { multiplier: inp.lotInputs.multiplier ?? null, stop_dist_pips: inp.lotInputs.stopDistPips ?? null, lot: c.lotSize ?? null, cash_risk: c.cashRisk ?? null, sl_pips: c.slPips ?? null, struct_ceiling: inp.lotInputs.structCeiling ?? null, struct_ceiling_label: inp.lotInputs.structCeilingLabel ?? null, planned_rr: inp.lotInputs.plannedRR ?? null, rr_gate: inp.lotInputs.rrGate ?? null },
     guard_bitfield: guardBitfield(inp.guards),
     data_quality: { feed_age_sec: inp.dataQuality.feedAgeSec ?? null, http429: !!inp.dataQuality.http429, stale: !!inp.dataQuality.staleFlag },
     session: inp.session,

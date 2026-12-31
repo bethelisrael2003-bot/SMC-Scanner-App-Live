@@ -7,7 +7,7 @@
  *
  * Run: npx tsx test_rr_policy.ts
  */
-import { anchorTpAtMinRr, structuralRrCheck, breakEvenTriggerPrice, realizedR, MIN_RR_FLOOR } from "./rrPolicy";
+import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, breakEvenTriggerPrice, realizedR, MIN_RR_FLOOR } from "./rrPolicy";
 
 let passed = 0, failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -84,6 +84,51 @@ console.log("=== owner directive 1:2 R:R policy tests ===");
   check("D2 BUY stop out = -1R", realizedR("BUY", 3555.195, 3536.09, 3536.09) === -1);
   check("D3 current 1R TP = +1R", Math.abs(realizedR("BUY", 3555.195, 3536.09, 3574.32) - 1.001) < 0.01);
   check("D4 SELL 2R win", Math.abs(realizedR("SELL", 100, 101, 98) - 2) < 1e-9);
+}
+
+// ── E. declared ceiling set (REV-052 §2.2) ──
+{
+  // 977658 replay at ~11:40Z Dec 31: prior day Dec 30 H 3572.83 L 3513.47 C 3521.10
+  // D1 pivots: P=(H+L+C)/3=3535.80; R1=2P-L=3558.13; R2=P+(H-L)=3595.16
+  const d1 = [
+    { high: 3600, low: 3550, close: 3570, time: "2026-12-29T00:00:00Z" },
+    { high: 3572.83, low: 3513.47, close: 3521.10, time: "2026-12-30T00:00:00Z" },
+    { high: 3579.58, low: 3508.94, close: 3560.32, time: "2026-12-31T00:00:00Z" }, // today (forming) → must be skipped
+  ];
+  const h1: any[] = [];
+  for (let i = 0; i < 25; i++) h1.push({ high: 3565 + i * 0.1, low: 3550, close: 3560 });
+  h1.push({ high: 9999, low: 1, close: 5000 }); // forming bar — must be excluded from the 20-bar extreme
+  const c = declaredCeilings({ direction: "BUY", entry: 3555.195, d1, h1, nowMs: new Date("2026-12-31T11:40:00Z").getTime() });
+  check("E1 BUY ceiling uses prior COMPLETED day (not today's forming bar)", c.label === "D1_R2", `${c.label} ${c.ceiling}`);
+  check("E2 ceiling = prior-day R2 3595.16", Math.abs((c.ceiling ?? 0) - 3595.16) < 0.01, `${c.ceiling}`);
+  const g = structuralRrCheck({ direction: "BUY", entry: 3555.195, sl: 3536.09, ceiling: c.ceiling });
+  check("E3 with R2 ceiling the 977658 entry PASSES the 2R gate (2.09R)", g.ok === true && g.achievableRr === 2.09, JSON.stringify(g));
+
+  // with ONLY the R1 pivot reachable (a day where R2 is too far) the gate must fail
+  const c1 = declaredCeilings({ direction: "BUY", entry: 3555.195, d1: d1.slice(0, 2), h1: [], nowMs: new Date("2026-12-31T11:40:00Z").getTime() });
+  check("E4a BUY only pivots → furthest is R2 (labelled)", c1.label === "D1_R2");
+  // now simulate a low ceiling: flat prior day, price just above entry
+  const flatDay = [
+    { high: 100.5, low: 99.5, close: 100, time: "2026-12-30T00:00:00Z" },
+    { high: 100.5, low: 99.5, close: 100, time: "2026-12-31T00:00:00Z" },
+  ];
+  const c2 = declaredCeilings({ direction: "BUY", entry: 101.0, d1: flatDay, h1: [], nowMs: new Date("2026-12-31T11:40:00Z").getTime() });
+  // all declared levels (R1=101.0, R2=101.5) — R2=101.5 is above entry → ceiling 101.5
+  const g2 = structuralRrCheck({ direction: "BUY", entry: 101.0, sl: 100.0, ceiling: c2.ceiling });
+  check("E4b flat prior day → ceiling is R2 101.5 → 0.5R → gate FAILS", g2.ok === false, JSON.stringify({c2, g2}));
+
+  // SELL mirror uses S1/S2
+  const cS = declaredCeilings({ direction: "SELL", entry: 3555.195, d1, h1: [], nowMs: new Date("2026-12-31T11:40:00Z").getTime() });
+  check("E5 SELL uses S1/S2 labels", cS.label === "D1_S2" || cS.label === "D1_S1", cS.label);
+  const P = 3535.80, S2 = P - (3572.83 - 3513.47);
+  check("E6 SELL ceiling = prior-day S2 3476.44", Math.abs((cS.ceiling ?? 0) - S2) < 0.01, `${cS.ceiling} vs ${S2}`);
+
+  // the H1 20-bar extreme can bind when pivots are missing
+  const cH = declaredCeilings({ direction: "BUY", entry: 3555.195, d1: [], h1, nowMs: new Date("2026-12-31T11:40:00Z").getTime() });
+  check("E7 H1_20_HIGH used when no pivots (forming bar excluded)", cH.label === "H1_20_HIGH" && cH.ceiling! < 9999, `${cH.label} ${cH.ceiling}`);
+  // nothing above entry → null ceiling → gate fails closed
+  const cN = declaredCeilings({ direction: "BUY", entry: 99999, d1, h1, nowMs: new Date("2026-12-31T11:40:00Z").getTime() });
+  check("E8 no declared level beyond entry → null ceiling → gate fails closed", cN.ceiling === null && structuralRrCheck({ direction: "BUY", entry: 99999, sl: 99998, ceiling: cN.ceiling }).ok === false);
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
