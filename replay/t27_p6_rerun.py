@@ -91,6 +91,13 @@ def norm_sym(inst):
     return None
 
 
+def deal_uid(pid, d):
+    """identity of an OPEN deal: dealId when present (Exness standard; required so
+    that sibling slices of one position — sharing positionId — can each match)."""
+    did = d.get("dealId") or d.get("deal_id")
+    return str(did) if did else str(pid)
+
+
 def match_rows(seed, opens, use_volume):
     """match ledger rows to position opens; returns [(trade, deal, ambiguity)]."""
     keys = {}
@@ -112,12 +119,12 @@ def match_rows(seed, opens, use_volume):
             key = (sym, t["direction"], round(float(t["entryPrice"]), 3), round(float(t["size"]), 2))
         else:
             key = (sym, t["direction"], round(float(t["entryPrice"]), 3))
-        cands = [c for c in keys.get(key, []) if c[0] not in used]
+        cands = [c for c in keys.get(key, []) if deal_uid(c[0], c[1]) not in used]
         if not cands:
             unmatched.append({"id": t["id"], "pair": t["pair"], "key": str(key)})
             continue
         pid, d = cands[0]
-        used.add(pid)
+        used.add(deal_uid(pid, d))
         rows.append((t, d, max(0, len(cands) - 1)))
     return rows, unmatched
 
