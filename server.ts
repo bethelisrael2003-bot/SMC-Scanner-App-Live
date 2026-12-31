@@ -549,6 +549,8 @@ interface CapitalTradeRequest {
   riskPct: number;
   grade: string;
   source: string;
+  /** Optional planned R:R (displayed in push notifications only; defaults to 1.5). */
+  rr?: number;
 }
 
 // ── Persistent auto-trading switch (C-V1 precedence: mongo > file-seed > env > config) ──
@@ -4768,9 +4770,17 @@ async function hydrateMemoryFromDatabase() {
         .then(() => console.log(`[T-1.5] Seed inserted into empty Dec window: ${decPlan.decRows.length} rows (no deleteMany)`))
         .catch((e: any) => console.error("[T-1.5] Seed insert failed:", e?.message || e));
     }
+    // FIX (2026-12-31 P0): a819b7d deleted `const TODAY_START_MS` but left this
+    // reference behind. It threw ReferenceError inside this try block on EVERY
+    // boot, so everything after this line (shadow/classic/precision/institutional/
+    // asian/sweep/fade hydration + dbHydrated=true) was silently skipped.
+    // The 2026-10-14 legacy purge below supersedes the old "today" cutoff, so the
+    // declared Dec-21 window (same boundary used for trades above) is the correct
+    // hydrate filter for signals too.
+    const SIGNAL_HYDRATE_SINCE_MS = dec21EndMs;
     signalsMemory = (dbSignals || [])
       .map((s: any) => ({ ...s, _id: undefined, __v: undefined }))
-      .filter((s: any) => s.id && INSTITUTIONAL_CORE_PAIRS.includes(s.pair) && new Date(s.timestamp).getTime() >= TODAY_START_MS);
+      .filter((s: any) => s.id && INSTITUTIONAL_CORE_PAIRS.includes(s.pair) && new Date(s.timestamp).getTime() >= SIGNAL_HYDRATE_SINCE_MS);
 
     // Delete legacy pre-today trades permanently from MongoDB
     Trade.deleteMany({ timestamp: { $lt: "2026-10-14T00:00:00Z" } }).catch(() => {});
