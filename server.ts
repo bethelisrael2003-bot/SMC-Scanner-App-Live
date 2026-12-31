@@ -5712,13 +5712,27 @@ async function runBackgroundCycle() {
   console.log(`[BACKGROUND ENGINE] Starting background cycle at ${new Date().toISOString()}`);
 
   try {
+    // P2 (REV-066 F-A): ONE broker snapshot per cycle. Before: up to 6 sequential
+    // getSnapshot() fetches per cycle (phantom repair, alias repair, 0B watcher, 0C ingest,
+    // trades heal, broker sync → ~240 reads/hr vs 60) and a torn view across blocks.
+    // Now: fetch once at cycle top; every block reads the SAME snapshot via the shared
+    // getter; if the top-level fetch failed (null), each block falls back to its own
+    // fetch exactly as before — no cascade, no behavior change on success.
+    let cycleExnSnapshot: Awaited<ReturnType<typeof exnessAdapter.getSnapshot>> | null = null;
+    try {
+      cycleExnSnapshot = await exnessAdapter.getSnapshot();
+    } catch (snapErr: any) {
+      console.warn("[BACKGROUND ENGINE] P2 cycle snapshot fetch failed — blocks fall back to per-block fetch:", snapErr?.message || snapErr);
+    }
+    const exnSnapshotForBlock = async () => cycleExnSnapshot ?? exnessAdapter.getSnapshot().catch(() => ({ positions: [] as any[] }));
+
     // 0. Auto-sync any closed broker trades from Capital.com
     await syncClosedBrokerTrades();
 
     // REV-051 §2.4: repair phantom closes (impossible close timestamps on positions the
     // broker still shows OPEN) — audit-annotated, never a silent rewrite.
     try {
-      const exnSnapRepair = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] }));
+      const exnSnapRepair = await exnSnapshotForBlock(); // P2: shared cycle snapshot
       const curTradesRepair = loadTrades();
       const repairAudit = repairPhantomCloses(curTradesRepair, exnSnapRepair.positions || [], (raw) => EXNESS_TO_APEX_MAP[raw] || EXNESS_TO_APEX_MAP[String(raw).replace(/c$/i, "")] || String(raw).replace(/c$/i, ""));
       if (repairAudit.voidedIds.length || repairAudit.restoredIds.length) {
@@ -5732,7 +5746,7 @@ async function runBackgroundCycle() {
     // REV-056 §3: alias repair — cross-form duplicate OPEN rows (ACK opId form vs
     // broker positionId form for the SAME position). Same snapshot read, audit-annotated.
     try {
-      const exnSnapAlias = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] }));
+      const exnSnapAlias = await exnSnapshotForBlock(); // P2: shared cycle snapshot
       const curTradesAlias = loadTrades();
       const aliasAudit = repairOpenRowAliases(curTradesAlias, exnSnapAlias.positions || [], (raw) => EXNESS_TO_APEX_MAP[raw] || EXNESS_TO_APEX_MAP[String(raw).replace(/c$/i, "")] || String(raw).replace(/c$/i, ""));
       if (aliasAudit.voidedIds.length || aliasAudit.rekeyedIds.length) {
@@ -5748,7 +5762,7 @@ async function runBackgroundCycle() {
     // Institutional Set-and-Forget: Structural Stop Loss and Take Profit are attached at order entry.
     // The engine does not prematurely choke stops or trail early, allowing full statistical expectancy to play out.
     try {
-      const exnSnap = await exnessAdapter.getSnapshot();
+      const exnSnap = await exnSnapshotForBlock(); // P2: shared cycle snapshot
       for (const pos of exnSnap.positions) {
         try {
           const pair = EXNESS_TO_APEX_MAP[pos.instrument] || pos.instrument;
@@ -5802,7 +5816,7 @@ async function runBackgroundCycle() {
 
     // 0C. Ingest any active open positions from Exness that are not yet tracked in VirtualTrades (e.g. Twin Order Ticket 2)
     try {
-      const exnSnap = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] }));
+      const exnSnap = await exnSnapshotForBlock(); // P2: shared cycle snapshot
       const exnOpenPositions = exnSnap.positions || [];
       for (const pos of exnOpenPositions) {
         const pair = EXNESS_TO_APEX_MAP[pos.instrument] || EXNESS_TO_APEX_MAP[pos.instrument.replace("c", "")] || pos.instrument.replace("c", "");
@@ -5854,7 +5868,7 @@ async function runBackgroundCycle() {
     // Evidence for the incident: 979442 closed at TP1 42.28 with pnl=0 / no
     // closeType while Exness held the position OPEN (size 0.01, TP 41.94).
     try {
-      const healSnap = await exnessAdapter.getSnapshot().catch(() => ({ positions: [] }));
+      const healSnap = await exnSnapshotForBlock(); // P2: shared cycle snapshot
       const healPositions = (healSnap as any).positions || [];
       const positionIds = new Set(healPositions.map((p: any) => String(p.positionId)));
       let healed = 0;
@@ -5897,7 +5911,7 @@ async function runBackgroundCycle() {
       try {
         const [capPos, exnSnap] = await Promise.all([
           getCapitalOpenPositions().catch(() => []),
-          exnessAdapter.getSnapshot().catch(() => ({ positions: [] }))
+          exnSnapshotForBlock()
         ]);
         openBrokerPositions = capPos;
         exnOpenPositions = exnSnap.positions || [];
@@ -10602,172 +10616,180 @@ app.get("/api/confluence/:pair", async (req, res) => {
 });
 
 // ── Unified Primary Broker Execution & Management Endpoints (Exness Primary) ──
-app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
-  try {
-    const isExnessPrimary = activeTradingConfig.broker === "exness" || activeTradingConfig.disableCapitalSync;
-    const [exnSnapshot, exnAccount, capOpenPositions, capBalance] = await Promise.all([
-      exnessAdapter.getSnapshot().catch(() => null),
-      exnessAdapter.getAccount().catch(() => null),
-      !isExnessPrimary ? getCapitalOpenPositions().catch(() => []) : Promise.resolve([]),
-      !isExnessPrimary ? getCapitalAccountBalance().catch(() => null) : Promise.resolve(null)
-    ]);
+// ── P2-b (REV-066 F-B): /api/broker/status TTL cache (5–10s window) ─────────────
+// Before: every /api/broker/status request did getSnapshot() + getAccount() + per-pair
+// price fetches — an uncached broker round-trip per poll (dashboards poll every few
+// seconds). Now the computed payload is cached for 7s; concurrent/repeat requests within
+// the window reuse it. Auth tiering stays PER REQUEST (isAdminRead): the cached payload
+// is only ever returned in full to an admin — anonymous callers still get the redacted
+// aggregate view computed from the cache.
+const BROKER_STATUS_TTL_MS = 7000;
+let brokerStatusCache: { at: number; payload: any } | null = null;
 
-    const accountTotalPnl = (exnAccount && isFinite(Number(exnAccount.equity)) && isFinite(Number(exnAccount.balance))) ? Number((Number(exnAccount.equity) - Number(exnAccount.balance)).toFixed(2)) : 0;
-    const isCent = activeTradingConfig.accountType === "cent";
+async function computeBrokerStatusPayload(): Promise<any> {
+  const isExnessPrimary = activeTradingConfig.broker === "exness" || activeTradingConfig.disableCapitalSync;
+  const [exnSnapshot, exnAccount, capOpenPositions, capBalance] = await Promise.all([
+    exnessAdapter.getSnapshot().catch(() => null),
+    exnessAdapter.getAccount().catch(() => null),
+    !isExnessPrimary ? getCapitalOpenPositions().catch(() => []) : Promise.resolve([]),
+    !isExnessPrimary ? getCapitalAccountBalance().catch(() => null) : Promise.resolve(null)
+  ]);
 
-    // Query live USD/JPY rate once if any JPY pairs are open, for precise JPY->USD profit conversion
-    let liveUsdJpyRate = 155.0;
-    const hasJpyPos = (exnSnapshot?.positions || []).some((p: any) => (p.instrument || "").includes("JPY"));
-    if (hasJpyPos) {
-      try {
-        const uj = await getLivePrice("USD/JPY");
-        if (uj && uj.mid > 50) liveUsdJpyRate = uj.mid;
-      } catch {}
+  const accountTotalPnl = (exnAccount && isFinite(Number(exnAccount.equity)) && isFinite(Number(exnAccount.balance))) ? Number((Number(exnAccount.equity) - Number(exnAccount.balance)).toFixed(2)) : 0;
+  const isCent = activeTradingConfig.accountType === "cent";
+
+  // Query live USD/JPY rate once if any JPY pairs are open, for precise JPY->USD profit conversion
+  let liveUsdJpyRate = 155.0;
+  const hasJpyPos = (exnSnapshot?.positions || []).some((p: any) => (p.instrument || "").includes("JPY"));
+  if (hasJpyPos) {
+    try {
+      const uj = await getLivePrice("USD/JPY");
+      if (uj && uj.mid > 50) liveUsdJpyRate = uj.mid;
+    } catch {}
+  }
+
+  // 1. Collect all unique pairs across open positions
+  const uniquePairs: string[] = Array.from(new Set<string>((exnSnapshot?.positions || []).map((p: any) => {
+    const rawInst = p.instrument || "";
+    const cleanInst = rawInst.replace(/c$/i, "");
+    return EXNESS_TO_APEX_MAP[rawInst] || EXNESS_TO_APEX_MAP[cleanInst] || (cleanInst === "XAGUSD" ? "XAG/USD" : cleanInst === "XAUUSD" ? "XAU/USD" : `${cleanInst.slice(0,3)}/${cleanInst.slice(3)}`);
+  })));
+
+  // 2. Fetch live prices once per unique pair to guarantee zero race conditions across sibling positions
+  const pairPriceMap = new Map<string, any>();
+  await Promise.all(uniquePairs.map(async (pair) => {
+    try {
+      const live = await getLivePrice(pair);
+      if (live && (live.bid > 0 || live.ask > 0)) {
+        pairPriceMap.set(pair, live);
+      }
+    } catch (err) {
+      console.warn(`[BROKER STATUS] Failed to fetch live price for ${pair}:`, err);
+    }
+  }));
+
+  // Pure, independent mark-to-market floating P&L calculation for each position
+  // Each position is calculated strictly on its own price action without cross-pair contamination
+  const exnPositions = (exnSnapshot?.positions || []).map((p: any) => {
+    const rawInst = p.instrument || "";
+    const cleanInst = rawInst.replace(/c$/i, "");
+    const pair = EXNESS_TO_APEX_MAP[rawInst] || EXNESS_TO_APEX_MAP[cleanInst] || (cleanInst === "XAGUSD" ? "XAG/USD" : cleanInst === "XAUUSD" ? "XAU/USD" : `${cleanInst.slice(0,3)}/${cleanInst.slice(3)}`);
+    
+    let posUpl = 0;
+
+    // 1. If Exness broker explicitly provided valid per-position profit directly, use it
+    if (typeof p.upl === "number" && !isNaN(p.upl) && p.upl !== 0) {
+      posUpl = p.upl;
+    } else {
+      // 2. Otherwise calculate exact, isolated mark-to-market PnL from live ticks
+      const live = pairPriceMap.get(pair);
+      if (live && (live.bid > 0 || live.ask > 0)) {
+        const isBuy = p.direction.toLowerCase() === "buy";
+        // Exit price: BUY closes at BID, SELL closes at ASK
+        const exitPrice = isBuy ? live.bid : live.ask;
+        const diff = isBuy ? (exitPrice - p.openPrice) : (p.openPrice - exitPrice);
+
+        let contractSize = 100000;
+        if (cleanInst === "XAGUSD" || cleanInst === "SILVER") {
+          contractSize = isCent ? 50 : 5000;
+        } else if (cleanInst === "XAUUSD" || cleanInst === "GOLD") {
+          contractSize = isCent ? 1 : 100;
+        } else {
+          contractSize = isCent ? 1000 : 100000;
+        }
+
+        let pnlUsd = 0;
+        if (cleanInst.endsWith("JPY") || pair.endsWith("JPY")) {
+          const pnlJpy = diff * p.volume * contractSize;
+          pnlUsd = pnlJpy / (liveUsdJpyRate > 50 ? liveUsdJpyRate : 155.0);
+        } else {
+          pnlUsd = diff * p.volume * contractSize;
+        }
+
+        posUpl = isCent ? (pnlUsd * 100) : pnlUsd;
+      }
     }
 
-    // 1. Collect all unique pairs across open positions
-    const uniquePairs: string[] = Array.from(new Set<string>((exnSnapshot?.positions || []).map((p: any) => {
-      const rawInst = p.instrument || "";
-      const cleanInst = rawInst.replace(/c$/i, "");
-      return EXNESS_TO_APEX_MAP[rawInst] || EXNESS_TO_APEX_MAP[cleanInst] || (cleanInst === "XAGUSD" ? "XAG/USD" : cleanInst === "XAUUSD" ? "XAU/USD" : `${cleanInst.slice(0,3)}/${cleanInst.slice(3)}`);
-    })));
-
-    // 2. Fetch live prices once per unique pair to guarantee zero race conditions across sibling positions
-    const pairPriceMap = new Map<string, any>();
-    await Promise.all(uniquePairs.map(async (pair) => {
-      try {
-        const live = await getLivePrice(pair);
-        if (live && (live.bid > 0 || live.ask > 0)) {
-          pairPriceMap.set(pair, live);
-        }
-      } catch (err) {
-        console.warn(`[BROKER STATUS] Failed to fetch live price for ${pair}:`, err);
-      }
-    }));
-
-    // Pure, independent mark-to-market floating P&L calculation for each position
-    // Each position is calculated strictly on its own price action without cross-pair contamination
-    const exnPositions = (exnSnapshot?.positions || []).map((p: any) => {
-      const rawInst = p.instrument || "";
-      const cleanInst = rawInst.replace(/c$/i, "");
-      const pair = EXNESS_TO_APEX_MAP[rawInst] || EXNESS_TO_APEX_MAP[cleanInst] || (cleanInst === "XAGUSD" ? "XAG/USD" : cleanInst === "XAUUSD" ? "XAU/USD" : `${cleanInst.slice(0,3)}/${cleanInst.slice(3)}`);
-      
-      let posUpl = 0;
-
-      // 1. If Exness broker explicitly provided valid per-position profit directly, use it
-      if (typeof p.upl === "number" && !isNaN(p.upl) && p.upl !== 0) {
-        posUpl = p.upl;
-      } else {
-        // 2. Otherwise calculate exact, isolated mark-to-market PnL from live ticks
-        const live = pairPriceMap.get(pair);
-        if (live && (live.bid > 0 || live.ask > 0)) {
-          const isBuy = p.direction.toLowerCase() === "buy";
-          // Exit price: BUY closes at BID, SELL closes at ASK
-          const exitPrice = isBuy ? live.bid : live.ask;
-          const diff = isBuy ? (exitPrice - p.openPrice) : (p.openPrice - exitPrice);
-
-          let contractSize = 100000;
-          if (cleanInst === "XAGUSD" || cleanInst === "SILVER") {
-            contractSize = isCent ? 50 : 5000;
-          } else if (cleanInst === "XAUUSD" || cleanInst === "GOLD") {
-            contractSize = isCent ? 1 : 100;
-          } else {
-            contractSize = isCent ? 1000 : 100000;
-          }
-
-          let pnlUsd = 0;
-          if (cleanInst.endsWith("JPY") || pair.endsWith("JPY")) {
-            const pnlJpy = diff * p.volume * contractSize;
-            pnlUsd = pnlJpy / (liveUsdJpyRate > 50 ? liveUsdJpyRate : 155.0);
-          } else {
-            pnlUsd = diff * p.volume * contractSize;
-          }
-
-          posUpl = isCent ? (pnlUsd * 100) : pnlUsd;
-        }
-      }
-
-      return {
-        dealId: p.positionId,
-        pair,
-        direction: p.direction.toUpperCase() as "BUY" | "SELL",
-        size: p.volume,
-        unitLabel: "lots",
-        entryPrice: p.openPrice,
-        stopLevel: p.stopLossPrice,
-        profitLevel: p.takeProfitPrice,
-        upl: Number(posUpl.toFixed(2)),
-        broker: activeTradingConfig.isDemo ? "Exness Demo" : "Exness Real Cent",
-        createdDateUTC: p.createTime
-      };
-    }).map((pos: any, i: number) => {
-      // T-1.4 (iii): running MFE/MAE fields for live positions (R units vs entry-SL distance)
-      try {
-        const src: any = (exnSnapshot?.positions || [])[i] || {};
-        const entry = Number(pos.entryPrice), sl = Number(pos.stopLevel);
-        const live: any = pairPriceMap.get(pos.pair);
-        if (entry > 0 && sl > 0 && Math.abs(entry - sl) > 0 && live && (live.bid > 0 || live.ask > 0)) {
-          const key = String(pos.dealId);
-          let ex = t14PositionExcursions.get(key);
-          if (!ex) { ex = initExcursion(pos.pair, pos.direction, entry, sl, new Date().toISOString()); t14PositionExcursions.set(key, ex); }
-          const hi = Math.max(Number(live.bid) || 0, Number(live.ask) || 0);
-          const lo = Math.min(live.bid > 0 ? Number(live.bid) : Number.MAX_VALUE, live.ask > 0 ? Number(live.ask) : Number.MAX_VALUE);
-          ex = updateExcursion(ex, hi, lo, new Date().toISOString());
-          t14PositionExcursions.set(key, ex);
-          pos.mfeR = Math.round(ex.mfeR * 1000) / 1000;
-          pos.maeR = Math.round(ex.maeR * 1000) / 1000;
-          pos.mfe_mae_bars = ex.bars;
-        }
-      } catch {}
-      return pos;
-    });
-    // T-1.4 (iii): drop excursion state for positions that closed since last poll
+    return {
+      dealId: p.positionId,
+      pair,
+      direction: p.direction.toUpperCase() as "BUY" | "SELL",
+      size: p.volume,
+      unitLabel: "lots",
+      entryPrice: p.openPrice,
+      stopLevel: p.stopLossPrice,
+      profitLevel: p.takeProfitPrice,
+      upl: Number(posUpl.toFixed(2)),
+      broker: activeTradingConfig.isDemo ? "Exness Demo" : "Exness Real Cent",
+      createdDateUTC: p.createTime
+    };
+  }).map((pos: any, i: number) => {
+    // T-1.4 (iii): running MFE/MAE fields for live positions (R units vs entry-SL distance)
     try {
-      const openIds = new Set((exnSnapshot?.positions || []).map((p: any) => String(p.positionId)));
-      for (const key of Array.from(t14PositionExcursions.keys())) {
-        if (!openIds.has(key)) t14PositionExcursions.delete(key);
+      const src: any = (exnSnapshot?.positions || [])[i] || {};
+      const entry = Number(pos.entryPrice), sl = Number(pos.stopLevel);
+      const live: any = pairPriceMap.get(pos.pair);
+      if (entry > 0 && sl > 0 && Math.abs(entry - sl) > 0 && live && (live.bid > 0 || live.ask > 0)) {
+        const key = String(pos.dealId);
+        let ex = t14PositionExcursions.get(key);
+        if (!ex) { ex = initExcursion(pos.pair, pos.direction, entry, sl, new Date().toISOString()); t14PositionExcursions.set(key, ex); }
+        const hi = Math.max(Number(live.bid) || 0, Number(live.ask) || 0);
+        const lo = Math.min(live.bid > 0 ? Number(live.bid) : Number.MAX_VALUE, live.ask > 0 ? Number(live.ask) : Number.MAX_VALUE);
+        ex = updateExcursion(ex, hi, lo, new Date().toISOString());
+        t14PositionExcursions.set(key, ex);
+        pos.mfeR = Math.round(ex.mfeR * 1000) / 1000;
+        pos.maeR = Math.round(ex.maeR * 1000) / 1000;
+        pos.mfe_mae_bars = ex.bars;
       }
     } catch {}
+    return pos;
+  });
+  // T-1.4 (iii): drop excursion state for positions that closed since last poll
+  try {
+    const openIds = new Set((exnSnapshot?.positions || []).map((p: any) => String(p.positionId)));
+    for (const key of Array.from(t14PositionExcursions.keys())) {
+      if (!openIds.has(key)) t14PositionExcursions.delete(key);
+    }
+  } catch {}
 
-    const legacyCapPositions = activeTradingConfig.disableCapitalSync ? [] : (capOpenPositions || []).map((p: any) => ({
-      dealId: p.position.dealId,
-      pair: p.market.symbol || p.market.epic,
-      direction: p.position.direction,
-      size: p.position.size,
-      unitLabel: "units",
-      entryPrice: p.position.level,
-      stopLevel: p.position.stopLevel,
-      profitLevel: p.position.profitLevel,
-      upl: p.position.upl,
-      broker: "Capital.com Demo",
-      createdDateUTC: p.position.createdDateUTC
-    }));
+  const legacyCapPositions = activeTradingConfig.disableCapitalSync ? [] : (capOpenPositions || []).map((p: any) => ({
+    dealId: p.position.dealId,
+    pair: p.market.symbol || p.market.epic,
+    direction: p.position.direction,
+    size: p.position.size,
+    unitLabel: "units",
+    entryPrice: p.position.level,
+    stopLevel: p.position.stopLevel,
+    profitLevel: p.position.profitLevel,
+    upl: p.position.upl,
+    broker: "Capital.com Demo",
+    createdDateUTC: p.position.createdDateUTC
+  }));
 
-    const allOpenPositions = [...exnPositions, ...legacyCapPositions];
+  const allOpenPositions = [...exnPositions, ...legacyCapPositions];
 
-    const cooldownList = Array.from(lastExecutionTimes.entries()).map(([pair, time]) => {
-      const elapsed = Date.now() - time;
-      const cooldownMs = 30 * 60 * 1000;
-      const minsLeft = Math.max(0, Math.ceil((cooldownMs - elapsed) / (60 * 1000)));
-      return { pair, minsLeft, inCooldown: minsLeft > 0 };
-    });
+  const cooldownList = Array.from(lastExecutionTimes.entries()).map(([pair, time]) => {
+    const elapsed = Date.now() - time;
+    const cooldownMs = 30 * 60 * 1000;
+    const minsLeft = Math.max(0, Math.ceil((cooldownMs - elapsed) / (60 * 1000)));
+    return { pair, minsLeft, inCooldown: minsLeft > 0 };
+  });
 
-    const defaultBal = activeTradingConfig.accountType === "cent" ? 1200.00 : 12.00;
-    // REV-004 root cause (flap at 22:02:40 UTC): previously balance/equity fell back to the
-    // deposit constant (1200 = startingDeposit) when the live account fetch failed. That is a
-    // phantom equity reading — never emit it: report null + an explicit flag instead.
-    const hasLiveAccount = !!exnAccount && isFinite(Number(exnAccount.balance));
-    const balance = hasLiveAccount ? Number(exnAccount.balance) : null;
-    const equity = hasLiveAccount ? Number((exnAccount as any).equity ?? exnAccount.balance) : null;
-    const startingDeposit = defaultBal;
-    const accountDeposit = defaultBal;
-    const usedMargin = exnAccount ? (exnAccount.usedMargin ?? 0) : 0;
-    const availableMargin = hasLiveAccount ? ((exnAccount as any).freeMargin ?? balance) : null;
+  const defaultBal = activeTradingConfig.accountType === "cent" ? 1200.00 : 12.00;
+  // REV-004 root cause (flap at 22:02:40 UTC): previously balance/equity fell back to the
+  // deposit constant (1200 = startingDeposit) when the live account fetch failed. That is a
+  // phantom equity reading — never emit it: report null + an explicit flag instead.
+  const hasLiveAccount = !!exnAccount && isFinite(Number(exnAccount.balance));
+  const balance = hasLiveAccount ? Number(exnAccount.balance) : null;
+  const equity = hasLiveAccount ? Number((exnAccount as any).equity ?? exnAccount.balance) : null;
+  const startingDeposit = defaultBal;
+  const accountDeposit = defaultBal;
+  const usedMargin = exnAccount ? (exnAccount.usedMargin ?? 0) : 0;
+  const availableMargin = hasLiveAccount ? ((exnAccount as any).freeMargin ?? balance) : null;
 
-    // SEC-002 H1 (read-auth): the full payload (accountId, live balances, open positions
-    // with entry/SL/TP, cooldowns) is admin-only. Unauthenticated callers get an aggregate
-    // status: counts, mode flags and the last-4-masked account id — never levels.
-    const isAdmin = isAdminRead(req);
+  // SEC-002 H1 (read-auth): the full payload (accountId, live balances, open positions
+  // with entry/SL/TP, cooldowns) is admin-only. Unauthenticated callers get an aggregate
+  // status: counts, mode flags and the last-4-masked account id — never levels.
     const fullStatus: any = {
       autoTradingEnabled,
       broker: activeTradingConfig.isDemo ? "Exness Trading API Demo" : "Exness Real Account (Standard Cent)",
@@ -10797,6 +10819,20 @@ app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
       legacyOpenPositionsCount: legacyCapPositions.length,
       isSimulationMode: exnessAdapter.getIsSimulationMode()
     };
+    return fullStatus;
+}
+
+app.get(["/api/capital/status", "/api/broker/status"], async (req, res) => {
+  try {
+    // P2-b: serve from the 7s TTL cache when warm; recompute otherwise.
+    let fullStatus: any;
+    if (brokerStatusCache && (Date.now() - brokerStatusCache.at) < BROKER_STATUS_TTL_MS) {
+      fullStatus = brokerStatusCache.payload;
+    } else {
+      fullStatus = await computeBrokerStatusPayload();
+      brokerStatusCache = { at: Date.now(), payload: fullStatus };
+    }
+    const isAdmin = isAdminRead(req);
     if (isAdmin) {
       res.json(fullStatus);
     } else {
