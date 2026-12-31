@@ -1,0 +1,9813 @@
+{
+ "task": "T-2.5 entry-quality filter research (Phase 2)",
+ "generated_utc": "2026-12-31T05:56:17Z",
+ "params": {
+  "pivot_k": 5,
+  "body_min": 0.7,
+  "mss_window": 8,
+  "fvg_valid": 6,
+  "killzones_utc": [
+   [
+    7,
+    10
+   ],
+   [
+    12,
+    16
+   ]
+  ]
+ },
+ "note": "gross R (no costs) in this JSON; cost drag = protocol pips * pip / D per trade, see costed block",
+ "funnels": {
+  "EURUSD": {
+   "m15_bars": 74098,
+   "raw_sweeps": 7868,
+   "disp": 1556,
+   "mss": 405
+  },
+  "GBPJPY": {
+   "m15_bars": 74073,
+   "raw_sweeps": 8121,
+   "disp": 1396,
+   "mss": 308
+  },
+  "XAUUSD": {
+   "m15_bars": 70370,
+   "raw_sweeps": 7473,
+   "disp": 1324,
+   "mss": 353
+  },
+  "XAGUSD": {
+   "m15_bars": 70367,
+   "raw_sweeps": 8146,
+   "disp": 1244,
+   "mss": 314
+  }
+ },
+ "summaries": {
+  "full_filter_close_entry": {
+   "n": 1380,
+   "mean_r": 0.5813,
+   "sum_r": 802.15,
+   "win_pct": 78.8,
+   "median_r": 1.0,
+   "by_year": {
+    "2024": {
+     "n": 523,
+     "mean_r": 0.5773,
+     "sum_r": 301.93
+    },
+    "2025": {
+     "n": 414,
+     "mean_r": 0.5596,
+     "sum_r": 231.68
+    },
+    "2026": {
+     "n": 443,
+     "mean_r": 0.6062,
+     "sum_r": 268.55
+    }
+   },
+   "NON_CAUSAL_DISCARDED": true,
+   "label": "NON-CAUSAL / DISCARDED \u2014 future-MSS filter (entry before MSS confirmation); MUST NOT be promoted (REV-018 \u00a72.4). Reported +0.5813R is a trap."
+  },
+  "full_filter_close_entry_kz": {
+   "n": 620,
+   "mean_r": 0.5797,
+   "sum_r": 359.42,
+   "win_pct": 78.9,
+   "median_r": 1.0,
+   "by_year": {
+    "2024": {
+     "n": 270,
+     "mean_r": 0.5533,
+     "sum_r": 149.39
+    },
+    "2025": {
+     "n": 184,
+     "mean_r": 0.5909,
+     "sum_r": 108.72
+    },
+    "2026": {
+     "n": 166,
+     "mean_r": 0.6103,
+     "sum_r": 101.31
+    }
+   }
+  },
+  "full_filter_fvg_retest_kz": {
+   "n": 220,
+   "mean_r": 0.4006,
+   "sum_r": 88.14,
+   "win_pct": 69.5,
+   "median_r": 1.0,
+   "by_year": {
+    "2024": {
+     "n": 96,
+     "mean_r": 0.3456,
+     "sum_r": 33.18
+    },
+    "2025": {
+     "n": 63,
+     "mean_r": 0.4033,
+     "sum_r": 25.41
+    },
+    "2026": {
+     "n": 61,
+     "mean_r": 0.4845,
+     "sum_r": 29.55
+    }
+   },
+   "NON_CAUSAL_DISCARDED": true,
+   "label": "NON-CAUSAL / DISCARDED \u2014 same-bar walks inside the fill bar; MUST NOT be promoted (REV-018 \u00a72.4)."
+  },
+  "CAUSAL_mss_confirm": {
+   "n": 1379,
+   "mean_r": -0.0118,
+   "sum_r": -16.34,
+   "win_pct": 47.1,
+   "median_r": -0.048,
+   "by_year": {
+    "2024": {
+     "n": 523,
+     "mean_r": -0.0414,
+     "sum_r": -21.63
+    },
+    "2025": {
+     "n": 414,
+     "mean_r": -0.031,
+     "sum_r": -12.85
+    },
+    "2026": {
+     "n": 442,
+     "mean_r": 0.041,
+     "sum_r": 18.14
+    }
+   }
+  },
+  "CAUSAL_mss_confirm_kz": {
+   "n": 619,
+   "mean_r": -0.0333,
+   "sum_r": -20.6,
+   "win_pct": 45.4,
+   "median_r": -0.1,
+   "by_year": {
+    "2024": {
+     "n": 270,
+     "mean_r": -0.0404,
+     "sum_r": -10.92
+    },
+    "2025": {
+     "n": 184,
+     "mean_r": -0.052,
+     "sum_r": -9.57
+    },
+    "2026": {
+     "n": 165,
+     "mean_r": -0.0007,
+     "sum_r": -0.11
+    }
+   }
+  },
+  "baseline_all_sweeps": {
+   "n": 31606,
+   "mean_r": -0.0912,
+   "sum_r": -2882.57,
+   "win_pct": 44.8,
+   "median_r": -1.0,
+   "by_year": {
+    "2024": {
+     "n": 10823,
+     "mean_r": -0.0807,
+     "sum_r": -873.39
+    },
+    "2025": {
+     "n": 10830,
+     "mean_r": -0.1144,
+     "sum_r": -1238.45
+    },
+    "2026": {
+     "n": 9953,
+     "mean_r": -0.0774,
+     "sum_r": -770.74
+    }
+   }
+  }
+ },
+ "rows": {
+  "full_filter_close_entry": [
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404495,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28407030,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28412880,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415970,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417815,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28437645,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28441905,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28444740,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28451910,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28452015,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28457790,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28461480,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28462080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28462530,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28463730,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28463850,
+    "r": 0.11083743842366175,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28466205,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28472190,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28477935,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28478085,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 10
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28481640,
+    "r": 0.26923076923057215,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28483290,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28486560,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28492335,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28493820,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28497015,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28504125,
+    "r": -0.30275229357801997,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28505235,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28513695,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28516680,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28517835,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28522155,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28522545,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28525470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28528305,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28528365,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28537920,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28542330,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28544535,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28545870,
+    "r": 0.48473748473749306,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28546980,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28547370,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28548930,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28552200,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28552995,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28559025,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28564275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28577265,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28578585,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28578690,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28582575,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28584075,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28589100,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28589160,
+    "r": 0.3087248322147031,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28598790,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28598850,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28606650,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 17
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28614120,
+    "r": 0.7333333333337774,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28614810,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28617480,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28624635,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28626480,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28626600,
+    "r": -0.35887096774195315,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28627935,
+    "r": 0.07630522088349581,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28628730,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629075,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629360,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629390,
+    "r": 0.4504373177842238,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28638915,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 3
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28643475,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28645230,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28649190,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28654920,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28656015,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28658925,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28673670,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28676220,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28676625,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28677270,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 18
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28678035,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28679475,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28684275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28685220,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28686660,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28696695,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28698120,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28698210,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28713480,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28713945,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28713990,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28715055,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28719810,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28728495,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28736670,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28738560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28743930,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28746105,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28757160,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28757190,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28758510,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28760130,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28760145,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28764930,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28767570,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28770195,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28775925,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28775955,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28777425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28780290,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28788945,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28797120,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28797165,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28804710,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28807140,
+    "r": 0.14285714285714285,
+    "outcome": "DAYEND",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28809450,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28810665,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28817355,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28819470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28820745,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28827720,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28829250,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28829520,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28830675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28839705,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28840350,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28840395,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28840965,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 10
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28847520,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28849080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28851105,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28856175,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28858380,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28877115,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28881120,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28881690,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 17
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28885380,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28888080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28888695,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28896585,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28896900,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28908450,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28911255,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28917555,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28917960,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28918020,
+    "r": -0.06185567010304559,
+    "outcome": "DAYEND",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28921425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28926765,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28931355,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28941570,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28941585,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28949820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28950135,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28950165,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28952010,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28958820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28966080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28967490,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28970175,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28970370,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28989345,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29002500,
+    "r": 0.5210526315788514,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29008890,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29011050,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29016540,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29026635,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29032215,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29032305,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29037990,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29039805,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29046510,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29046555,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29049210,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29052420,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29052450,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29056290,
+    "r": 0.09259259259256594,
+    "outcome": "DAYEND",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29066280,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29068185,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29068245,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29068275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29071845,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 18
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29076795,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29099970,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29101320,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29103195,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29107260,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29108295,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29121915,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29128380,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29130810,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 17
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29133375,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29139585,
+    "r": -0.7662337662336576,
+    "outcome": "DAYEND",
+    "hour": 19
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29139885,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29141190,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29150295,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29157705,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29158590,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29159010,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29159040,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29161860,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29161905,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   }
+  ],
+  "full_filter_close_entry_kz": [
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404495,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415970,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417815,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28437645,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28441905,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28444740,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28452015,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28457790,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28462080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28462530,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28463850,
+    "r": 0.11083743842366175,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28472190,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28477935,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28486560,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28492335,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28493820,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28497015,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28504125,
+    "r": -0.30275229357801997,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28505235,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28522545,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28525470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28528305,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28528365,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28544535,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28545870,
+    "r": 0.48473748473749306,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28546980,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28547370,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28548930,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28559025,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28564275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28577265,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28578690,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28589100,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28589160,
+    "r": 0.3087248322147031,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28598850,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28614810,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28626480,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28626600,
+    "r": -0.35887096774195315,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28627935,
+    "r": 0.07630522088349581,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629075,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629360,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629390,
+    "r": 0.4504373177842238,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28643475,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28645230,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28676625,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28678035,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28679475,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28684275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28685220,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28686660,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28698210,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28719810,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28728495,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28738560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28746105,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28760130,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28760145,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28764930,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28770195,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28775955,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28777425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28780290,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28788945,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28809450,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28810665,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28819470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28820745,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28829250,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28829520,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28830675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28839705,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28858380,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28877115,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28881120,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28885380,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28888695,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28896900,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28908450,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28917555,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28921425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28941570,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28941585,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28952010,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28958820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28966080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28967490,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28970370,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29002500,
+    "r": 0.5210526315788514,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29011050,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29016540,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29026635,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29032305,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29039805,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29052420,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29052450,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29068275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29099970,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29103195,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29107260,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29121915,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29133375,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29157705,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29159010,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29159040,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29161860,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29161905,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29170920,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29179560,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29189295,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29198370,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29199390,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29204025,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29207955,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29211300,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29221305,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29241150,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29241180,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29262675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29268465,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29281425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29294370,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29294400,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29302980,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29309235,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29314800,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29331810,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29349570,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29353470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29369280,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29370765,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29382630,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29385360,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29390895,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29391330,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29392305,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29402790,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29411460,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29421135,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29434380,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29451300,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29452890,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29460345,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29470440,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29474415,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29476275,
+    "r": 0.313008130081259,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29482980,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29483010,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29491770,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29491785,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29501745,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29514675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29521935,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29523645,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29523675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29526195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29536680,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29553630,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29560815,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29560845,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29563635,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29595765,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29602980,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29613045,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29645700,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29655840,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29655870,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29661915,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29662995,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29664735,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29664765,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29684910,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29686020,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29686050,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29703330,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29705115,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29706510,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29715195,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29733555,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29745120,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29756655,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29758155,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29768145,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29776755,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29794020,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29798700,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29823135,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29823270,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29848830,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29849085,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29854530,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29888025,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29898195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29913540,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29919360,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29919390,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29945610,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29964045,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29964420,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28407690,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 28413435,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   }
+  ],
+  "full_filter_fvg_retest_kz": [
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417815,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28437645,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28441905,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28463850,
+    "r": 0.14758269720102457,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28486560,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28492335,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28493820,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28505235,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28528305,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28528365,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28546980,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28548930,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28564275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28578690,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28589100,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28626600,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28627935,
+    "r": 0.7866666666666094,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28676625,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28684275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28738560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28746105,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28777425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28780290,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28788945,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28829520,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28830675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28839705,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28877115,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28881120,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28896900,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28921425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28958820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28970370,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29026635,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29121915,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29170920,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29179560,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29204025,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29211300,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29221305,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29268465,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29331810,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29353470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29370765,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29411460,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29421135,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29451300,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29452890,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29470440,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29474415,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29476275,
+    "r": 0.43555555555553055,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29514675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29536680,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29602980,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29613045,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29645700,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29655840,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29661915,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29664735,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29664765,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29684910,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29686020,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29705115,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29706510,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29794020,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29848830,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29854530,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29898195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29913540,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29919360,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29919390,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29964420,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28407690,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 28457805,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28494180,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28495230,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28524075,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28626600,
+    "r": -0.24943820224717236,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28659765,
+    "r": 0.25267665952896645,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 28710030,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28750410,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28778880,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28789230,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 28796100,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 28870980,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28889760,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28927620,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28931520,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 28976250,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28976595,
+    "r": 0.8561770129071865,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28989105,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29000640,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29068740,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29179170,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29183940,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29248290,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29311710,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29324925,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29354820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29496465,
+    "r": 0.04646017699118383,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29500710,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29533770,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29621265,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29664885,
+    "r": 0.2786885245901838,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29705115,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29736420,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29736885,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29804445,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29864715,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29869380,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29879385,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29944275,
+    "r": -0.15546218487397567,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 29958270,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 29963940,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28417890,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28427910,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28454820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28456410,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28487985,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28515705,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28567500,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28623300,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28625130,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28627995,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28659675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28665390,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28675485,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28678350,
+    "r": 0.41891038734357094,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28679820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28687080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28705740,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28710060,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28766265,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28774920,
+    "r": -0.2929292929293095,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28798005,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28818105,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28820925,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28829655,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28838235,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28846980,
+    "r": -0.8834232651524556,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28866660,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28867080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 28869840,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 28920360,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29007870,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29016510,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29018280,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29019750,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29062620,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29110440,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29161935,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29191065,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29193570,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29199315,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29252610,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29262960,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29402655,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29425875,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29434410,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29441520,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29455995,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29476275,
+    "r": -0.5378574603645101,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29483400,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29504700,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29643180,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29683515,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29684970,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "BUY",
+    "t": 29713740,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29817060,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29935515,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29955690,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAUUSD",
+    "side": "SELL",
+    "t": 29958225,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28421760,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28435125,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28436595,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28446600,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28447950,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28456695,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28532925,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28567500,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28577595,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28616505,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28679820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28685610,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28705740,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28728795,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28746030,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28767630,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28845090,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28871340,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 28876860,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28878600,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 28992330,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 29019645,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 29019750,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 29046690,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 29046720,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 29049900,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "BUY",
+    "t": 29071560,
+    "r": 0.5555555555555459,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "XAGUSD",
+    "side": "SELL",
+    "t": 29091630,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   }
+  ],
+  "CAUSAL_mss_confirm": [
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404495,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28407030,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28412880,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415970,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417815,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28437645,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28441905,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28444740,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28451910,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28452015,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28457790,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28461480,
+    "r": 0.4895104895104211,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28462080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28462530,
+    "r": -0.23863636363641524,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28463730,
+    "r": 0.14128728414444658,
+    "outcome": "DAYEND",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28463850,
+    "r": 0.0011098779134367984,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28466205,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28472190,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28477935,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28478085,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 10
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28481640,
+    "r": -0.0,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28483290,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28486560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28492335,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28493820,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28497015,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28504125,
+    "r": -0.4220532319391568,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28505235,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28513695,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28516680,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28517835,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28522155,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28522545,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28525470,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28528305,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28528365,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28537920,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28542330,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28544535,
+    "r": -0.051502145922704246,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28545870,
+    "r": 0.48473748473749306,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28546980,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28547370,
+    "r": -0.3393258426966188,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28548930,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28552200,
+    "r": -0.11194029850752328,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28552995,
+    "r": 0.7296137339056121,
+    "outcome": "DAYEND",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28559025,
+    "r": -0.5616438356164898,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28564275,
+    "r": 0.6093294460642145,
+    "outcome": "DAYEND",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28577265,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28578585,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28578690,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28582575,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28584075,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28589100,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28589160,
+    "r": -0.2613636363636689,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28598790,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28598850,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28606650,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 17
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28614120,
+    "r": 0.0,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28614810,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28617480,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28624635,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28626480,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28626600,
+    "r": -0.5295857988165962,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28627935,
+    "r": 0.14042553191486426,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28628730,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629075,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629360,
+    "r": 0.4618834080717154,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629390,
+    "r": 0.4610866372980806,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28638915,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 3
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28643475,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28645230,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28649190,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28654920,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28656015,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28658925,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28673670,
+    "r": -0.3014354066985315,
+    "outcome": "DAYEND",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28676220,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28676625,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28677270,
+    "r": 0.4599999999999556,
+    "outcome": "DAYEND",
+    "hour": 18
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28678035,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28679475,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28684275,
+    "r": 0.11904761904765933,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28685220,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28686660,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28696695,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28698120,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28698210,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28713480,
+    "r": -0.25694444444441233,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28713945,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28713990,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28715055,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28719810,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28728495,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28736670,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28738560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28743930,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28746105,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28757160,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28757190,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28758510,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28760130,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28760145,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28764930,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28767570,
+    "r": -0.0341685649202957,
+    "outcome": "DAYEND",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28770195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28775925,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28775955,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28777425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28780290,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28788945,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28797120,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28797165,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28804710,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28807140,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28809450,
+    "r": -0.4743589743589488,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28810665,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28817355,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28819470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28820745,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28827720,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28829250,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28829520,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28830675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28839705,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28840350,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28840395,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28840965,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 10
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28847520,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28849080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28851105,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28856175,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28858380,
+    "r": 0.41561181434600025,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28877115,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28881120,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28881690,
+    "r": 0.1556420233462887,
+    "outcome": "DAYEND",
+    "hour": 17
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28885380,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28888080,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28888695,
+    "r": -0.20814479638005368,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28896585,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28896900,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28908450,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28911255,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28917555,
+    "r": -0.4228187919462497,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28917960,
+    "r": -0.09655172413795426,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28918020,
+    "r": -0.285714285714338,
+    "outcome": "DAYEND",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28921425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28926765,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28931355,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28941570,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28941585,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28949820,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28950135,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28950165,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28952010,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28958820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28966080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28967490,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28970175,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28970370,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28989345,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29002500,
+    "r": -0.07667731629393901,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29008890,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29011050,
+    "r": 0.4478063540090544,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29016540,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29026635,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29032215,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29032305,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29037990,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29039805,
+    "r": -0.9295302013422722,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29046510,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29046555,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29049210,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29052420,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29052450,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29056290,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29066280,
+    "r": 0.002958579881643297,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29068185,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29068245,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29068275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29071845,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 18
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29076795,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29099970,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29101320,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29103195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29107260,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29108295,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29121915,
+    "r": -0.3041575492341386,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29128380,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29130810,
+    "r": -0.08992805755398671,
+    "outcome": "DAYEND",
+    "hour": 17
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29133375,
+    "r": 0.26328502415459587,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29139585,
+    "r": -0.8235294117646419,
+    "outcome": "DAYEND",
+    "hour": 19
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29139885,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29141190,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29150295,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29157705,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29158590,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29159010,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29159040,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29161860,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29161905,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   }
+  ],
+  "CAUSAL_mss_confirm_kz": [
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404495,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415970,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417815,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28437645,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28441905,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28444740,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28452015,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28457790,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28462080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28462530,
+    "r": -0.23863636363641524,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28463850,
+    "r": 0.0011098779134367984,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28472190,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28477935,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28486560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28492335,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28493820,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28497015,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28504125,
+    "r": -0.4220532319391568,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28505235,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28522545,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28525470,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28528305,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28528365,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28544535,
+    "r": -0.051502145922704246,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28545870,
+    "r": 0.48473748473749306,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28546980,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28547370,
+    "r": -0.3393258426966188,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28548930,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28559025,
+    "r": -0.5616438356164898,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28564275,
+    "r": 0.6093294460642145,
+    "outcome": "DAYEND",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28577265,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28578690,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28589100,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28589160,
+    "r": -0.2613636363636689,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28598850,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28614810,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28626480,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28626600,
+    "r": -0.5295857988165962,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28627935,
+    "r": 0.14042553191486426,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629075,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629360,
+    "r": 0.4618834080717154,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28629390,
+    "r": 0.4610866372980806,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28643475,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28645230,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28676625,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28678035,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28679475,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28684275,
+    "r": 0.11904761904765933,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28685220,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28686660,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28698210,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28719810,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28728495,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28738560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28746105,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28760130,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28760145,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28764930,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28770195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28775955,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28777425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28780290,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28788945,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28809450,
+    "r": -0.4743589743589488,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28810665,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28819470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28820745,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28829250,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28829520,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28830675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28839705,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28858380,
+    "r": 0.41561181434600025,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28877115,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28881120,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28885380,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28888695,
+    "r": -0.20814479638005368,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28896900,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28908450,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28917555,
+    "r": -0.4228187919462497,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28921425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28941570,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28941585,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28952010,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28958820,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28966080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28967490,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28970370,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29002500,
+    "r": -0.07667731629393901,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29011050,
+    "r": 0.4478063540090544,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29016540,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29026635,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29032305,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29039805,
+    "r": -0.9295302013422722,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29052420,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29052450,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29068275,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29099970,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29103195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29107260,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29121915,
+    "r": -0.3041575492341386,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29133375,
+    "r": 0.26328502415459587,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29157705,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29159010,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29159040,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29161860,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29161905,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29170920,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29179560,
+    "r": -0.49295774647885343,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29189295,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29198370,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29199390,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29204025,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29207955,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29211300,
+    "r": -0.5364806866952917,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29221305,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29241150,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29241180,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29262675,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29268465,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29281425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29294370,
+    "r": -0.4026548672566937,
+    "outcome": "DAYEND",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29294400,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29302980,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29309235,
+    "r": 0.4877049180327973,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29314800,
+    "r": 0.5868544600938937,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29331810,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29349570,
+    "r": -0.04060913705587761,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29353470,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29369280,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29370765,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29382630,
+    "r": 0.36138613861382657,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29385360,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29390895,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29391330,
+    "r": -0.0980392156862617,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29392305,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29402790,
+    "r": 0.3553459119496438,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29411460,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29421135,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29434380,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29451300,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29452890,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29460345,
+    "r": 0.5702005730658855,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29470440,
+    "r": 0.4682080924855336,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29474415,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29476275,
+    "r": -0.15223097112861184,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29482980,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29483010,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29491770,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29491785,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29501745,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29514675,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29521935,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29523645,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29523675,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29526195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29536680,
+    "r": -0.04444444444444225,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29553630,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29560815,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29560845,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29563635,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29595765,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29602980,
+    "r": -0.3696969696969852,
+    "outcome": "DAYEND",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29613045,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29645700,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29655840,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29655870,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29661915,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29662995,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29664735,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29664765,
+    "r": 0.27027027027023376,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29684910,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29686020,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29686050,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29703330,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29705115,
+    "r": 0.11450381679388731,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29706510,
+    "r": -0.44946808510637654,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29715195,
+    "r": -0.6329411764705943,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29733555,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29745120,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29756655,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29758155,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29768145,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29776755,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29794020,
+    "r": 0.0693069306930791,
+    "outcome": "DAYEND",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29798700,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29823135,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29823270,
+    "r": -0.38576779026212865,
+    "outcome": "DAYEND",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29848830,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29849085,
+    "r": -0.6557377049180219,
+    "outcome": "DAYEND",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29854530,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29888025,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29898195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29913540,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29919360,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 29919390,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29945610,
+    "r": 0.004784688995246827,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 29964045,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "BUY",
+    "t": 28407690,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 28413435,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "GBPJPY",
+    "side": "SELL",
+    "t": 28413450,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   }
+  ],
+  "baseline_all_sweeps": [
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28402845,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28403040,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28403520,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 16
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28403550,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 16
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28403805,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 20
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28403940,
+    "r": -0.5384615384613414,
+    "outcome": "DAYEND",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28403955,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404120,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404135,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404180,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 3
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404345,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28404495,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404495,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28404510,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28404525,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28404900,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28405155,
+    "r": 0.12406015037600669,
+    "outcome": "DAYEND",
+    "hour": 19
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28405470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28405500,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28405530,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28405575,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28405650,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 3
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28405725,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28405830,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28406235,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28406265,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28406760,
+    "r": -0.08571428571424947,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28406895,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28407030,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28407690,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28407720,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28411170,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28411455,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28411470,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28411500,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28411515,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28411680,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28411695,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28411740,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28411770,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28412565,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28412640,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28412760,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28412775,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28412805,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28412865,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 3
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28412880,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28413000,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28413030,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28413060,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28413165,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28413645,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 16
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28414140,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28414440,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28414455,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28414470,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28414515,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28414515,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28414545,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28414560,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28414860,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28414980,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415175,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 18
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415220,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 19
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415280,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 20
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415295,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 20
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415385,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 21
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415460,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415475,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28415970,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28416000,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28416045,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28416180,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28416285,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28416315,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28416330,
+    "r": -0.6286919831223811,
+    "outcome": "DAYEND",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28416450,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28417020,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28417080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417320,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417440,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417455,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417470,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28417470,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417485,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417575,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 10
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417590,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 10
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28417815,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28417830,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28417845,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28417875,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28417890,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28421175,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28421220,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28421265,
+    "r": 0.0,
+    "outcome": "DAYEND",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28421295,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28421415,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28421430,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28421520,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28421715,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28421760,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28421790,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28422585,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 21
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423005,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423020,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423035,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423080,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423095,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423170,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423200,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28423530,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423545,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423620,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28423680,
+    "r": -0.1276595744681027,
+    "outcome": "DAYEND",
+    "hour": 16
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424010,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 21
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424100,
+    "r": -0.8823529411757023,
+    "outcome": "DAYEND",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424130,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424160,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424205,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424220,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424235,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 1
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424295,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424595,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424610,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424625,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424685,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28424775,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 10
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28424985,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28425000,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28425060,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28425180,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 17
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28425300,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 19
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28425525,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28425540,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28425615,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28425930,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 5
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28425960,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28426020,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28426035,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28426155,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28426215,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 10
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28426365,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28427760,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 12
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28427925,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28427940,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28427955,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28427970,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28428105,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 17
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28428195,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 19
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28428300,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 21
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28428345,
+    "r": -0.0,
+    "outcome": "DAYEND",
+    "hour": 21
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28431270,
+    "r": -0.22222222222245067,
+    "outcome": "DAYEND",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28431300,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28431750,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28431810,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 7
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28431855,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432020,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432050,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 11
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432170,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28432425,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 17
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432530,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 19
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432560,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 20
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432575,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 20
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432680,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432725,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432740,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 23
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28432830,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28433310,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28434465,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 3
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28434480,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 4
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28434645,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28435125,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28435365,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 18
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28435515,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 21
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28435530,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 21
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28435560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 22
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28435800,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28435815,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28436475,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28436490,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28436490,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28436820,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 19
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28436835,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 19
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28437270,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 2
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28437495,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 6
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28437645,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 8
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28437660,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28437705,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 9
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28437915,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28437930,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28437945,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 13
+   },
+   {
+    "sym": "EURUSD",
+    "side": "SELL",
+    "t": 28437960,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 14
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28438035,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28438050,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 15
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28438245,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 18
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28438365,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 20
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28438395,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 21
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28441440,
+    "r": 1.0,
+    "outcome": "TP1",
+    "hour": 0
+   },
+   {
+    "sym": "EURUSD",
+    "side": "BUY",
+    "t": 28441560,
+    "r": -1.0,
+    "outcome": "SL",
+    "hour": 2
+   }
+  ]
+ },
+ "artifact_labels_added_utc": "2026-12-31T06:41:21Z",
+ "label_note": "REV-018 \u00a72.4 artifact hygiene: contaminated variants labelled NON_CAUSAL_DISCARDED. CAUSAL_* variants and baseline_all_sweeps are the record."
+}
