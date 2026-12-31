@@ -210,5 +210,23 @@ console.log("=== T-1.1 safety patch tests ===");
   check("12f suffixed input passes through unchanged", a.getInstrumentSymbol("GBPJPYc") === "GBPJPYc");
 }
 
+// ── 13. OWNER-DIRECTED (2026-12-31): min-lot overshoot allowed (take 0.01, never bigger) ──
+{
+  // 13a: default behaviour unchanged — same XAU case still rejects when option is off
+  const off = evaluateExnessRisk("XAU/USD", 3650.00, 3633.00, 0.09, undefined, undefined, 0, true, false);
+  check("13a option off => still rejected (default preserved)", off.isRejected === true && off.permittedLots === 0);
+  // 13b: option on => min-lot taken anyway, flagged
+  const on = evaluateExnessRisk("XAU/USD", 3650.00, 3633.00, 0.09, undefined, undefined, 0, true, true);
+  check("13b option on => permitted 0.01 despite over-budget", on.isRejected === false && on.permittedLots === 0.01, JSON.stringify({lots: on.permittedLots, rej: on.isRejected}));
+  check("13c overshoot flagged + ratio > 1", on.minLotOverBudget === true && on.minLotOvershootX > 1);
+  check("13d all-in risk reported honestly (not clamped)", on.estimatedAllInRiskUsd === on.theoreticalStopRiskUsd + on.estimatedSpreadCostUsd + on.estimatedCommissionUsd && on.estimatedAllInRiskUsd > on.targetRiskUsd);
+  // 13e: never bigger than volumeMin in overshoot mode
+  check("13e overshoot lot == volumeMin exactly", on.permittedLots === 0.01 && on.permittedLots === on.volumeMin);
+  // 13f: when budget suffices, overshoot mode is identical to normal sizing (no flag)
+  const eurOn = evaluateExnessRisk("EUR/USD", 1.09000, 1.08860, 0.09, undefined, undefined, 0, true, true);
+  const eurOff = evaluateExnessRisk("EUR/USD", 1.09000, 1.08860, 0.09, undefined, undefined, 0, true, false);
+  check("13f within budget => same lots, no overshoot flag", eurOn.permittedLots === eurOff.permittedLots && !eurOn.minLotOverBudget);
+}
+
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
 process.exit(failed > 0 ? 1 : 0);

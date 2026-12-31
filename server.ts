@@ -1275,6 +1275,8 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
     }
 
     const isCent = exnessAdapter.getIsCent();
+    // OWNER-DIRECTED (2026-12-31, relayed via agent): do NOT skip when the smallest lot (0.01)
+    // exceeds the 1% risk budget — take volumeMin anyway (never bigger). No ceiling per owner.
     const riskEval = evaluateExnessRisk(
       trade.pair,
       trade.entryPrice,
@@ -1283,8 +1285,12 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       liveUsdJpy,
       liveSpreadPrice,
       0.0,
-      isCent
+      isCent,
+      true // allowMinLotOvershoot — owner directive 2026-12-31
     );
+    if (riskEval.minLotOverBudget) {
+      console.log(`[OWNER DIRECTIVE] ${trade.pair}: min-lot (0.01) all-in $${riskEval.estimatedAllInRiskUsd} exceeds $${targetRiskUsd} budget (${riskEval.minLotOvershootX}x) — taking 0.01 anyway per owner instruction.`);
+    }
 
     if (riskEval.isRejected || riskEval.permittedLots <= 0) {
       console.log(`[EXNESS EXECUTION] 🛑 Blocked by Risk Guard: ${riskEval.rejectionReason || `Calculated volume is 0 or breaches target risk limit of $${targetRiskUsd.toFixed(2)}`}. Order aborted.`);

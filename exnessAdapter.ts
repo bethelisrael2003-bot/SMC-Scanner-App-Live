@@ -413,6 +413,11 @@ export interface ExnessRiskEvaluation {
   theoreticalStopOnlyRiskUsd: number;
   isRejected: boolean;
   rejectionReason?: string;
+  /** OWNER-DIRECTED (2026-12-31): true when the min-lot (0.01) all-in risk exceeds the target
+   *  budget and the trade was taken anyway at volumeMin (never bigger). Log-only signal. */
+  minLotOverBudget?: boolean;
+  /** How far over budget the min-lot all-in risk is (ratio, e.g. 2.4 = 2.4x target). */
+  minLotOvershootX?: number;
 }
 
 /**
@@ -447,7 +452,8 @@ export function evaluateExnessRisk(
   liveUsdJpy?: number,
   customSpreadPrice?: number,
   commissionPerLot = 0.0,
-  isCentAccount = false
+  isCentAccount = false,
+  allowMinLotOvershoot = false
 ): ExnessRiskEvaluation {
   const stopDist = Math.abs(entryPrice - slPrice);
   const cleanInstrument = APEX_TO_EXNESS_MAP[pair] || pair.replace("/", "");
@@ -553,6 +559,42 @@ export function evaluateExnessRisk(
   const minVolAllInRiskUsd = Number((spec.volumeMin * totalCostPerLotUsd).toFixed(2));
 
   // Requirement 1 & 8: Reject trades when minimum permitted volume would exceed risk limit ($25.00)
+  // OWNER-DIRECTED CHANGE (2026-12-31): when allowMinLotOvershoot is set, the smallest possible
+  // lot (volumeMin) is taken ANYWAY instead of skipping — never any size above volumeMin.
+  if (minVolAllInRiskUsd > targetRiskUsd && allowMinLotOvershoot && spec.volumeMin > 0) {
+    const overshootLots = spec.volumeMin;
+    const overshootStopRisk = Number((overshootLots * riskPerLotUsd).toFixed(2));
+    const overshootSpread = Number((overshootLots * spreadCostPerLotUsd).toFixed(2));
+    const overshootComm = Number((overshootLots * commissionPerLot).toFixed(2));
+    const overshootAllIn = Number((overshootStopRisk + overshootSpread + overshootComm).toFixed(2));
+    return {
+      pair,
+      cleanInstrument,
+      entryPrice,
+      slPrice,
+      stopDistance: stopDist,
+      contractSize: spec.contractSize,
+      targetRiskUsd,
+      volumeStep: spec.volumeStep,
+      volumeMin: spec.volumeMin,
+      volumeMax: spec.volumeMax,
+      riskPerLotUsd: Number(riskPerLotUsd.toFixed(2)),
+      spreadCostPerLotUsd: Number(spreadCostPerLotUsd.toFixed(2)),
+      commissionPerLotUsd: commissionPerLot,
+      totalCostPerLotUsd: Number(totalCostPerLotUsd.toFixed(2)),
+      rawTheoreticalLots: targetRiskUsd / totalCostPerLotUsd,
+      permittedLots: overshootLots,
+      theoreticalStopRiskUsd: overshootStopRisk,
+      estimatedSpreadCostUsd: overshootSpread,
+      estimatedCommissionUsd: overshootComm,
+      estimatedAllInRiskUsd: overshootAllIn,
+      permittedLotsStopLossOnly: Number((Math.floor((targetRiskUsd / riskPerLotUsd) / spec.volumeStep) * spec.volumeStep).toFixed(2)),
+      theoreticalStopOnlyRiskUsd: Number((Math.floor((targetRiskUsd / riskPerLotUsd) / spec.volumeStep) * spec.volumeStep * riskPerLotUsd).toFixed(2)),
+      isRejected: false,
+      minLotOverBudget: true,
+      minLotOvershootX: targetRiskUsd > 0 ? Number((overshootAllIn / targetRiskUsd).toFixed(2)) : undefined,
+    };
+  }
   if (minVolAllInRiskUsd > targetRiskUsd) {
     return {
       pair,
