@@ -224,3 +224,63 @@ export function declaredCeilings(params: {
   const best = fav.reduce((a, b) => (direction === "BUY" ? (b.price > a.price ? b : a) : (b.price < a.price ? b : a)));
   return { ceiling: round(best.price, 5), label: best.label, levels };
 }
+
+// ── REV-064 T-3.3b (log-only): Gate-R vs Anchor-R divergence ────────────────
+// The 2R structure gate computes risk from the SETUP sl; the TP anchor computes
+// risk from the post-GUARD-5 `safeSl`. When GUARD-5 widens the stop the two R
+// bases differ: divergence = anchorRisk / gateRisk. Log-only — no behaviour change.
+export interface RrDivergence {
+  gate_risk: number | null;
+  anchor_risk: number | null;
+  divergence_pct: number | null; // (anchor/gate − 1) × 100; 0 when equal
+  widened: boolean;
+  note: string;
+}
+
+export function computeRrDivergence(params: {
+  direction: "BUY" | "SELL";
+  entry: number;
+  gateSl: number;
+  anchorSl: number;
+}): RrDivergence {
+  const { direction, entry, gateSl, anchorSl } = params;
+  const risk = (sl: number) => {
+    const d = direction === "BUY" ? entry - sl : sl - entry;
+    return Number.isFinite(d) && d > 0 ? Number(d.toFixed(8)) : null;
+  };
+  const gate_risk = risk(gateSl);
+  const anchor_risk = risk(anchorSl);
+  if (gate_risk === null || anchor_risk === null) {
+    return { gate_risk, anchor_risk, divergence_pct: null, widened: false, note: "invalid risk basis (sl on wrong side of entry)" };
+  }
+  if (anchor_risk < gate_risk) {
+    return { gate_risk, anchor_risk, divergence_pct: 0, widened: false, note: "anchor risk <= gate risk (no widening)" };
+  }
+  if (Math.abs(anchor_risk - gate_risk) < 1e-12) {
+    return { gate_risk, anchor_risk, divergence_pct: 0, widened: false, note: "gate risk == anchor risk (no divergence)" };
+  }
+  const pct = Number((((anchor_risk / gate_risk) - 1) * 100).toFixed(2));
+  return {
+    gate_risk,
+    anchor_risk,
+    divergence_pct: pct,
+    widened: true,
+    note: `GUARD-5 widened stop: anchor risk is ${(anchor_risk / gate_risk).toFixed(2)}× gate risk (+${pct}%) — anchor TP sits at ${((anchor_risk / gate_risk) * 100).toFixed(0)}% of gate R`,
+  };
+}
+
+// ── REV-064 F-1a extension: SL side-assertion before any TP/SL amend ────────
+// Defense-in-depth: before updatePositionStop is called, the SL being re-sent
+// must be > 0 and strictly on the correct side of the fill (BUY: sl < fill;
+// SELL: sl > fill). An inverted or zero stop must block the amend, never ship.
+export function slIsValidForDirection(
+  direction: "BUY" | "SELL",
+  fill: number,
+  sl: number
+): { ok: boolean; reason: string } {
+  if (!Number.isFinite(fill) || fill <= 0) return { ok: false, reason: "invalid fill" };
+  if (!Number.isFinite(sl) || sl <= 0) return { ok: false, reason: "sl must be > 0" };
+  if (direction === "BUY" && !(sl < fill)) return { ok: false, reason: `BUY sl ${sl} not below fill ${fill}` };
+  if (direction === "SELL" && !(sl > fill)) return { ok: false, reason: `SELL sl ${sl} not above fill ${fill}` };
+  return { ok: true, reason: "ok" };
+}

@@ -7,7 +7,7 @@
  *
  * Run: npx tsx test_rr_policy.ts
  */
-import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, breakEvenTriggerPrice, realizedR, MIN_RR_FLOOR, compensateTpForFill } from "./rrPolicy";
+import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, breakEvenTriggerPrice, realizedR, MIN_RR_FLOOR, compensateTpForFill, computeRrDivergence, slIsValidForDirection } from "./rrPolicy";
 
 let passed = 0, failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -161,6 +161,44 @@ console.log("=== owner directive 1:2 R:R policy tests ===");
   // F6 — a favorable fill (price improved) needs no change and reports > 2R
   const fav = compensateTpForFill({ direction: "BUY", fill: 1.05773, sl: 1.05588, placedTp: 1.06155, precision: 5 });
   check("F6 favorable fill → already >= 2R, no change", fav.changed === false && fav.realizedRr >= 2, JSON.stringify(fav));
+}
+
+// ── G. REV-064 T-3.3b: Gate-R vs Anchor-R divergence (log-only) ──
+{
+  // G1 — no widening: gate sl == anchor sl → divergence 0, widened false
+  const same = computeRrDivergence({ direction: "BUY", entry: 1.05783, gateSl: 1.05588, anchorSl: 1.05588 });
+  check("G1 gate==anchor → divergence 0%, not widened", same.divergence_pct === 0 && same.widened === false, JSON.stringify(same));
+
+  // G2 — REV-059 worked case: EUR raw stop 0.0008 widened to floor 0.00160 → factor 2.0
+  const widened = computeRrDivergence({ direction: "BUY", entry: 1.10000, gateSl: 1.09920, anchorSl: 1.09840 });
+  check("G2 widened 0.0008→0.0016: anchor_risk 2× gate_risk, divergence +100%", widened.widened === true && widened.divergence_pct === 100 && widened.gate_risk === 0.0008 && widened.anchor_risk === 0.0016, JSON.stringify(widened));
+
+  // G3 — SELL mirror: widened stop above entry
+  const sell = computeRrDivergence({ direction: "SELL", entry: 43.113, gateSl: 43.313, anchorSl: 43.613 });
+  check("G3 SELL widened: anchor_risk 0.5 vs gate 0.2 → +150%", sell.widened === true && sell.divergence_pct === 150 && sell.gate_risk === 0.2 && sell.anchor_risk === 0.5, JSON.stringify(sell));
+
+  // G4 — anchor risk smaller than gate risk (impossible path) → 0, not widened
+  const narrower = computeRrDivergence({ direction: "BUY", entry: 1.1, gateSl: 1.09, anchorSl: 1.095 });
+  check("G4 anchor risk < gate risk → 0 divergence, not widened", narrower.divergence_pct === 0 && narrower.widened === false, JSON.stringify(narrower));
+
+  // G5 — invalid basis (sl on wrong side of entry) → nulls, no crash
+  const bad = computeRrDivergence({ direction: "BUY", entry: 1.1, gateSl: 1.2, anchorSl: 1.09 });
+  check("G5 gate sl above BUY entry → gate_risk null, divergence null", bad.gate_risk === null && bad.divergence_pct === null, JSON.stringify(bad));
+}
+
+// ── H. REV-064 F-1a ext: SL side-assertion before any amend ──
+{
+  check("H1 BUY sl below fill → ok", slIsValidForDirection("BUY", 1.05783, 1.05588).ok === true);
+  check("H2 BUY sl above fill → blocked", slIsValidForDirection("BUY", 1.05783, 1.06).ok === false);
+  check("H3 BUY sl == fill → blocked", slIsValidForDirection("BUY", 1.05783, 1.05783).ok === false);
+  check("H4 SELL sl above fill → ok", slIsValidForDirection("SELL", 43.113, 43.67).ok === true);
+  check("H5 SELL sl below fill → blocked", slIsValidForDirection("SELL", 43.113, 42.5).ok === false);
+  check("H6 sl <= 0 → blocked", slIsValidForDirection("BUY", 1.05783, 0).ok === false && slIsValidForDirection("BUY", 1.05783, -1).ok === false);
+  check("H7 invalid fill → blocked", slIsValidForDirection("BUY", 0, 1).ok === false && slIsValidForDirection("BUY", NaN, 1).ok === false);
+  // H8 — the actual 978955 amend would have passed: stopLossPrice 1.05588 vs fill 1.05783
+  check("H8 978955 amend SL check passes (1.05588 < fill 1.05783)", slIsValidForDirection("BUY", 1.05783, 1.05588).ok === true);
+  // H9 — the XAG 979442 amend: SELL fill 43.113, sl 43.67 → valid
+  check("H9 979442 amend SL check passes (43.67 > fill 43.113)", slIsValidForDirection("SELL", 43.113, 43.67).ok === true);
 }
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);

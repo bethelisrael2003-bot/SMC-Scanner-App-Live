@@ -68,6 +68,8 @@ export interface T14Counters {
   tinyStop: { count: number; byPair: Record<string, number>; last: any };
   /** exec-block reasons (log-only, REV-041 stage-7): counts by reason + last */
   execBlock: { count: number; byReason: Record<string, number>; last: any };
+  /** REV-064 T-3.3b: post-fill TP amend attempts/outcomes (log-only, visible in /api/health) */
+  tpAmend: { attempts: number; changed: number; failures: number; skippedBadSl: number; last: any };
   /** decision log */
   logStats: { lines: number; bytes: number; lastTs: string | null };
   /** restart provenance */
@@ -84,6 +86,7 @@ export function emptyT14Counters(nowIso: string): T14Counters {
     feedQuality: { scans: 0, http429: 0, fetchRetries: 0, dataGuardFail: { h1: 0, m15: 0, h4: 0, h1Stale: 0 }, lastFeedAgeSec: null },
     tinyStop: { count: 0, byPair: {}, last: null },
     execBlock: { count: 0, byReason: {}, last: null },
+    tpAmend: { attempts: 0, changed: 0, failures: 0, skippedBadSl: 0, last: null },
     logStats: { lines: 0, bytes: 0, lastTs: null },
     boots: 0,
     bootLog: [],
@@ -98,6 +101,26 @@ export function recordExecBlock(c: T14Counters, pair: string, reason: string, is
   c.execBlock.byReason[key] = (c.execBlock.byReason[key] || 0) + 1;
   c.execBlock.count++;
   c.execBlock.last = { ts: iso, pair, grade: grade || null, reason: r };
+}
+
+/** REV-064 T-3.3b / SEC-002 §2(ii): visible post-fill TP-amend counter (log-only). */
+export function recordTpAmend(
+  c: T14Counters,
+  outcome: "attempt" | "changed" | "failure" | "skipped_bad_sl",
+  detail: { pair?: string; positionId?: string | null; ts?: string; note?: string } = {}
+): void {
+  if (!c.tpAmend) (c as any).tpAmend = { attempts: 0, changed: 0, failures: 0, skippedBadSl: 0, last: null };
+  if (outcome === "attempt") c.tpAmend.attempts++;
+  else if (outcome === "changed") c.tpAmend.changed++;
+  else if (outcome === "failure") c.tpAmend.failures++;
+  else if (outcome === "skipped_bad_sl") c.tpAmend.skippedBadSl++;
+  c.tpAmend.last = {
+    ts: detail.ts || new Date().toISOString(),
+    pair: detail.pair || null,
+    positionId: detail.positionId || null,
+    outcome,
+    note: (detail.note || "").slice(0, 200) || null,
+  };
 }
 
 /** record one scan outcome: exactly one reason bucket per scan (exclusive). */
@@ -135,7 +158,7 @@ export interface DecisionRecordInput {
   reasonCode: T14Reason;
   equityFetched: number | null;  // live equity in account currency (USC)
   riskTargetUsd: number | null;  // $ target after 1% cap
-  lotInputs: { multiplier?: number | null; stopDistPips?: number | null; structCeiling?: number | null; structCeilingLabel?: string | null; plannedRR?: number | null; rrGate?: string | null } ;
+  lotInputs: { multiplier?: number | null; stopDistPips?: number | null; structCeiling?: number | null; structCeilingLabel?: string | null; plannedRR?: number | null; rrGate?: string | null; gateRisk?: number | null; anchorRisk?: number | null; divergencePct?: number | null } ;
   guards: Partial<GuardBits>;
   dataQuality: { feedAgeSec?: number | null; http429?: boolean; staleFlag?: boolean };
   session: string;
@@ -158,7 +181,7 @@ export function buildDecisionRecord(inp: DecisionRecordInput): any {
     would_be: inp.wouldBe || { entry: c.entryPrice ?? null, sl: c.sl ?? null, tp: [c.tp1 ?? null, c.tp2 ?? null, c.tp3 ?? null] },
     equity_fetched: inp.equityFetched ?? null,
     risk_target_usd: inp.riskTargetUsd ?? null,
-    lot_inputs: { multiplier: inp.lotInputs.multiplier ?? null, stop_dist_pips: inp.lotInputs.stopDistPips ?? null, lot: c.lotSize ?? null, cash_risk: c.cashRisk ?? null, sl_pips: c.slPips ?? null, struct_ceiling: inp.lotInputs.structCeiling ?? null, struct_ceiling_label: inp.lotInputs.structCeilingLabel ?? null, planned_rr: inp.lotInputs.plannedRR ?? null, rr_gate: inp.lotInputs.rrGate ?? null },
+    lot_inputs: { multiplier: inp.lotInputs.multiplier ?? null, stop_dist_pips: inp.lotInputs.stopDistPips ?? null, lot: c.lotSize ?? null, cash_risk: c.cashRisk ?? null, sl_pips: c.slPips ?? null, struct_ceiling: inp.lotInputs.structCeiling ?? null, struct_ceiling_label: inp.lotInputs.structCeilingLabel ?? null, planned_rr: inp.lotInputs.plannedRR ?? null, rr_gate: inp.lotInputs.rrGate ?? null, gate_risk: inp.lotInputs.gateRisk ?? null, anchor_risk: inp.lotInputs.anchorRisk ?? null, divergence_pct: inp.lotInputs.divergencePct ?? null },
     guard_bitfield: guardBitfield(inp.guards),
     data_quality: { feed_age_sec: inp.dataQuality.feedAgeSec ?? null, http429: !!inp.dataQuality.http429, stale: !!inp.dataQuality.staleFlag },
     session: inp.session,
@@ -221,6 +244,7 @@ export function mergeT14Counters(fresh: T14Counters, loaded: any, bootIso: strin
   // never lose the original `since`
   out.since = loaded.since || fresh.since;
   if (!out.execBlock) out.execBlock = { count: 0, byReason: {}, last: null };
+  if (!out.tpAmend) out.tpAmend = { attempts: 0, changed: 0, failures: 0, skippedBadSl: 0, last: null };
   return out;
 }
 

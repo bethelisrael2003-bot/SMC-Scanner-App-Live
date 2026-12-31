@@ -66,13 +66,13 @@ import {
   repairOpenRowAliases,
   pickJustFilledPosition,
 } from "./brokerSyncMatch";
-import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, MIN_RR_FLOOR, compensateTpForFill } from "./rrPolicy";
+import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, MIN_RR_FLOOR, compensateTpForFill, computeRrDivergence, slIsValidForDirection } from "./rrPolicy";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { planDecWindowBoot, isDecWindowRow, DEC_WINDOW_START_ISO, DEC_WINDOW_END_ISO } from "./decWindowPolicy";
 import { dedupeTradesById, dedupeAudit, collapseOpenAliases, createSerializedWriter } from "./tradeIdentityDedupe";
 import { evaluateKronosTrajectory } from "./kronosEngine";
 import { dailyLossBreaker, isEquityPlausible, INTERIM_RISK_CAP_PCT } from "./riskGuards";
-import { emptyT14Counters, mergeT14Counters, recordScan, recordExecBlock, classifyTerminalReason, buildDecisionRecord, initExcursion, updateExcursion, finalizeExcursion, flagTinyStop, guardBitfield, T14_SCHEMA } from "./decisionTelemetry";
+import { emptyT14Counters, mergeT14Counters, recordScan, recordExecBlock, recordTpAmend, classifyTerminalReason, buildDecisionRecord, initExcursion, updateExcursion, finalizeExcursion, flagTinyStop, guardBitfield, T14_SCHEMA } from "./decisionTelemetry";
 import type { T14Counters } from "./decisionTelemetry";
 import { BOOT_DEFAULT_ENABLED, canExecuteOrders } from "./autoTradingState";
 import type { ClosedOutcome } from "./riskGuards";
@@ -1228,6 +1228,8 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       safeSl = trade.direction === "BUY" ? trade.entryPrice - minBrokerStopDist : trade.entryPrice + minBrokerStopDist;
       console.log(`${execTag} Widened tight stop from ${trade.sl} to institutional minimum safe distance ${safeSl} (min ${minBrokerStopDist}).`);
     }
+    // REV-064 T-3.3b: filled below with gate-R vs anchor-R divergence (log-only).
+    let rrDivergenceForRow: any = null;
 
     // Spread-compensated broker TP and SL levels:
     // 1. For SELL orders, broker limit order closes on the ASK price.
@@ -1254,6 +1256,17 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       precision: decDigits,
     });
     console.log(`${execTag} [OWNER DIRECTIVE 1:2] TP ${trade.tp1} → ${rrAnchor.tp} (exact ${rrAnchor.rr}R from fill) — ${rrAnchor.note}`);
+    // REV-064 T-3.3b (log-only): Gate-R vs Anchor-R divergence. The 2R structure gate
+    // used the SETUP sl (trade.sl); the anchor above used safeSl (post-GUARD-5 widen).
+    // Emitted on every fill for Reviewer tolerance-setting; NEVER used for decisions.
+    const rrDivergence = computeRrDivergence({
+      direction: trade.direction as "BUY" | "SELL",
+      entry: trade.entryPrice,
+      gateSl: trade.sl,
+      anchorSl: safeSl,
+    });
+    rrDivergenceForRow = rrDivergence;
+    console.log(`${execTag} [T-3.3b DIVERGENCE] ${trade.pair}: gate_risk=${rrDivergence.gate_risk} anchor_risk=${rrDivergence.anchor_risk} divergence_pct=${rrDivergence.divergence_pct}% widened=${rrDivergence.widened} — ${rrDivergence.note}`);
     let profitLevel1 = Number((rrAnchor.tp + spreadOffset).toFixed(decDigits));
 
     // Compute TP2 target (at least 1:2.0R to 1:2.5R)
@@ -1386,19 +1399,32 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
         });
         if (comp.changed && fillPos?.positionId) {
           console.log(`[OWNER DIRECTIVE 1:2][POST-FILL COMPENSATION] ${trade.pair}: ${comp.note} — amending broker TP on #${fillPos.positionId}`);
+          // REV-064 F-1a ext (defense-in-depth): the SL being re-sent must be > 0
+          // and strictly on the correct side of the fill before any amend ships.
+          const slToSend = typeof fillPos.stopLossPrice === "number" && fillPos.stopLossPrice > 0 ? fillPos.stopLossPrice : stopLevel;
+          const slCheck = slIsValidForDirection(trade.direction as "BUY" | "SELL", actualFill, slToSend);
+          if (!slCheck.ok) {
+            // Block the amend — never ship a malformed stop. Broker TP stays as placed.
+            try { recordTpAmend(t14, "skipped_bad_sl", { pair: trade.pair, positionId: String(fillPos.positionId), note: slCheck.reason }); t14Dirty = true; } catch {}
+            console.warn(`[OWNER DIRECTIVE 1:2][F-1a SL-ASSERT] ${trade.pair}: amend BLOCKED — ${slCheck.reason} (sl=${slToSend}, fill=${actualFill}); broker TP stays ${profitLevel1}`);
+          } else {
           try {
+            try { recordTpAmend(t14, "attempt", { pair: trade.pair, positionId: String(fillPos.positionId), note: comp.note }); t14Dirty = true; } catch {}
             await exnessAdapter.updatePositionStop({
               positionId: String(fillPos.positionId),
               sltpOrderId: fillPos.sltpOrderId,
               // Always pass the existing stop so a re-created SLTP order can never
               // leave the position without its stop loss (POST /orders replaces the pair).
-              stopLossPrice: typeof fillPos.stopLossPrice === "number" && fillPos.stopLossPrice > 0 ? fillPos.stopLossPrice : stopLevel,
+              stopLossPrice: slToSend,
               takeProfitPrice: comp.tp,
               instrument: trade.pair,
             });
             profitLevel1 = comp.tp;
+            try { recordTpAmend(t14, "changed", { pair: trade.pair, positionId: String(fillPos.positionId), note: `TP -> ${comp.tp}` }); t14Dirty = true; } catch {}
           } catch (amendErr: any) {
+            try { recordTpAmend(t14, "failure", { pair: trade.pair, positionId: String(fillPos.positionId), note: String(amendErr?.message || amendErr) }); t14Dirty = true; } catch {}
             console.warn(`[OWNER DIRECTIVE 1:2][POST-FILL COMPENSATION] TP amendment failed on #${fillPos.positionId}: ${amendErr?.message || amendErr} — broker TP stays ${profitLevel1} (${comp.realizedRr}R)`);
+          }
           }
         } else if (!comp.changed) {
           console.log(`[OWNER DIRECTIVE 1:2][POST-FILL CHECK] ${trade.pair}: fill ${actualFill} → TP ${profitLevel1} realises ${comp.realizedRr}R ✓`);
@@ -1447,8 +1473,10 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       unitLabel: "lots",
       nearSlTested: false,
       nearTpReached: false,
-      peakProgressToTp: 0
-    };
+      peakProgressToTp: 0,
+      // REV-064 T-3.3b: gate-R vs anchor-R divergence captured at fill (log-only audit).
+      rrDivergence: rrDivergenceForRow,
+    } as any;
 
     currentTrades.unshift(newVirtualTrade);
     saveTrades(currentTrades);
@@ -1484,7 +1512,7 @@ async function executeDemoTrade(trade: CapitalTradeRequest): Promise<{ success: 
       session: `Lots: ${dealLots} | SL: ${stopLevel} | TP: ${profitLevel1} (Full Position)`
     }).catch(() => {});
 
-    return { success: true, dealReference: brokerPosId || dealRef };
+    return { success: true, dealReference: brokerPosId || dealRef, rrDivergence: rrDivergenceForRow } as any;
   } catch (err: any) {
     console.error(`${execTag} Critical execution error on ${trade.pair}:`, err);
     return { success: false, reason: err.message };
@@ -9979,7 +10007,7 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
 
   let confluenceGrade: "A+" | "A" | "B+" | "WAIT" = "WAIT";
   let activeSetup: any = null;
-  let execOutcome14: { success: boolean; reason?: string } | null = null;
+  let execOutcome14: { success: boolean; reason?: string; rrDivergence?: any } | null = null;
   let rrGateInfo: any = null; // REV-052 §2.2: per-signal 2R gate telemetry (structCeiling, plannedRR, outcome)
   let riskPct = 0;
   let confidencePct = totalScore;
@@ -10159,7 +10187,7 @@ async function analyzePairConfluence(pair: string, balance = 0, triggerExecution
         });
         if (execResult && execResult.success) {
           console.log(`[CONFLUENCE AUTO-EXEC] ✅ TRADE FIRED SUCCESSFULLY on ${pair}! DealRef: ${execResult.dealReference}`);
-          execOutcome14 = { success: true };
+          execOutcome14 = { success: true, rrDivergence: (execResult as any).rrDivergence || null };
         } else {
           console.warn(`[CONFLUENCE AUTO-EXEC] ⚠️ Order not executed on ${pair}: ${execResult?.reason || "Unknown reason"}`);
           execOutcome14 = { success: false, reason: execResult?.reason || "Unknown reason" };
@@ -10298,7 +10326,7 @@ async function flushT14(): Promise<void> {
   } catch (e: any) { console.log("[T14] flush failed:", e?.message || e); t14Dirty = true; }
 }
 
-function t14Telemetry(pair: string, res: any, triggerExecution: boolean, balance: number, execOutcome: { success: boolean; reason?: string } | null): void {
+function t14Telemetry(pair: string, res: any, triggerExecution: boolean, balance: number, execOutcome: { success: boolean; reason?: string; rrDivergence?: any } | null): void {
   try {
     // Decision-log + exclusive counters only for background scans (triggerExecution true).
     if (!triggerExecution) return;
@@ -10321,7 +10349,7 @@ function t14Telemetry(pair: string, res: any, triggerExecution: boolean, balance
       ts_utc: new Date().toISOString(), pair, confluence: res, reasonCode: code,
       equityFetched: balance || null,
       riskTargetUsd: (res?.cashRisk ?? null),
-      lotInputs: { multiplier: res?.riskPct ?? null, stopDistPips: res?.slPips ?? null, structCeiling: res?.rrGate?.structCeiling ?? null, structCeilingLabel: res?.rrGate?.structCeilingLabel ?? null, plannedRR: res?.rrGate?.plannedRR ?? null, rrGate: res?.rrGate?.gate ?? null },
+      lotInputs: { multiplier: res?.riskPct ?? null, stopDistPips: res?.slPips ?? null, structCeiling: res?.rrGate?.structCeiling ?? null, structCeilingLabel: res?.rrGate?.structCeilingLabel ?? null, plannedRR: res?.rrGate?.plannedRR ?? null, rrGate: res?.rrGate?.gate ?? null, gateRisk: execOutcome?.rrDivergence?.gate_risk ?? null, anchorRisk: execOutcome?.rrDivergence?.anchor_risk ?? null, divergencePct: execOutcome?.rrDivergence?.divergence_pct ?? null },
       guards: { dataGuardFail: stale, sessionOff: /market closed|session/i.test(res?.reasoning || ""), newsLockout: /news lockout/i.test(res?.reasoning || ""), entryMissed: /entry missed/i.test(res?.reasoning || "") },
       dataQuality: { feedAgeSec: t14.feedQuality.lastFeedAgeSec, http429: http429recent, staleFlag: stale },
       session: checkSessionStatus().session || "?",
@@ -10813,6 +10841,7 @@ app.get("/api/health", (req, res) => {
       },
       tinyStop: t14.tinyStop,
       execBlock: t14.execBlock || { count: 0, byReason: {}, last: null },
+      tpAmend: t14.tpAmend || { attempts: 0, changed: 0, failures: 0, skippedBadSl: 0, last: null },
       decisionLog: { path: T14_LOG_PATH, lines: t14.logStats.lines, bytes: t14.logStats.bytes, lastTs: t14.logStats.lastTs },
       persistedInMongo: isDbReady(),
     },
