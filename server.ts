@@ -68,6 +68,7 @@ import {
 import { anchorTpAtMinRr, structuralRrCheck, declaredCeilings, MIN_RR_FLOOR, compensateTpForFill } from "./rrPolicy";
 import { AUTHORITATIVE_EXNESS_TRADES } from "./authoritativeTrades";
 import { planDecWindowBoot, isDecWindowRow, DEC_WINDOW_START_ISO, DEC_WINDOW_END_ISO } from "./decWindowPolicy";
+import { dedupeTradesById, dedupeAudit, collapseOpenAliases } from "./tradeIdentityDedupe";
 import { evaluateKronosTrajectory } from "./kronosEngine";
 import { dailyLossBreaker, isEquityPlausible, INTERIM_RISK_CAP_PCT } from "./riskGuards";
 import { emptyT14Counters, mergeT14Counters, recordScan, recordExecBlock, classifyTerminalReason, buildDecisionRecord, initExcursion, updateExcursion, finalizeExcursion, flagTinyStop, guardBitfield, T14_SCHEMA } from "./decisionTelemetry";
@@ -4816,7 +4817,24 @@ async function hydrateMemoryFromDatabase() {
       Signal.find().sort({ timestamp: 1 }).lean(),
     ]);
     const dec21EndMs = new Date("2026-12-21T23:59:59Z").getTime();
-    const cleanDbTrades = (dbTrades || []).map((t: any) => ({ ...t, _id: undefined, __v: undefined }));
+    const cleanDbTradesRaw = (dbTrades || []).map((t: any) => ({ ...t, _id: undefined, __v: undefined }));
+    // HOTFIX 2026-12-31 (ledger write race): heal duplicate-id rows persisted by the
+    // saveTrades() race (live incident at 15:27Z: 184 rows for 89 unique ids; every
+    // closed row ×2, vtrade_exn_977658 ×12 with conflicting content). Keep ONE row per
+    // id (best-evidence winner, live row outranks an audit-only voided copy) and
+    // persist the heal below. Audit log-only: no row is deleted from the API view
+    // without this line naming what was collapsed.
+    const dedupedDbTrades = dedupeTradesById(cleanDbTradesRaw);
+    const openCollapse = collapseOpenAliases(dedupedDbTrades as any[]);
+    if (openCollapse.audit.dropped.length > 0) {
+      console.warn(`[OPEN ALIAS COLLAPSE] hydrate dropped ${openCollapse.audit.dropped.length} duplicated OPEN row(s): ${JSON.stringify(openCollapse.audit.dropped)}`);
+    }
+    const cleanDbTrades = openCollapse.trades;
+    if (cleanDbTrades.length !== cleanDbTradesRaw.length) {
+      const dAudit = dedupeAudit(cleanDbTradesRaw);
+      console.warn(`[TRADES DEDUPE HEAL] hydrate collapsed ${cleanDbTradesRaw.length - cleanDbTrades.length} duplicate-id row(s) → ${cleanDbTrades.length} unique rows across ${dAudit.duplicateIds.length} id(s); worst: ${JSON.stringify(dAudit.winners.sort((a, b) => b.copies - a.copies).slice(0, 3))}`);
+      (globalThis as any).__tradesHealPending = true;
+    }
     const postDec21MongoTrades = cleanDbTrades
       .filter((t: any) => t.id && !String(t.id).startsWith("vtrade_seed") && INSTITUTIONAL_CORE_PAIRS.includes(t.pair) && new Date(t.timestamp).getTime() > dec21EndMs);
 
@@ -4995,6 +5013,11 @@ async function hydrateMemoryFromDatabase() {
     }
 
     dbHydrated = true;
+    if ((globalThis as any).__tradesHealPending) {
+      (globalThis as any).__tradesHealPending = false;
+      saveTrades(tradesMemory); // persist the dedupe heal (serialized writer)
+      console.log(`[TRADES DEDUPE HEAL] persisted: ${tradesMemory.length} unique trade rows`);
+    }
     console.log(`[INFO] Hydrated memory from MongoDB: ${tradesMemory.length} trades, ${signalsMemory.length} signals, ${shadowPositionsMemory.length} shadow positions, ${precisionSignalsMemory.length} precision signals, ${precisionTradesMemory.length} precision trades, ${asianSignalsMemory.length} asian signals, ${asianTradesMemory.length} asian trades, ${trendSweepSignalsMemory.length} sweep signals, ${trendSweepTradesMemory.length} sweep trades, ${asianFadeSignalsMemory.length} fade signals, ${asianFadeTradesMemory.length} fade trades.`);
   } catch (err) {
     console.error("[ERROR] Failed to hydrate from MongoDB:", err);
@@ -5024,27 +5047,53 @@ function loadTrades(): VirtualTrade[] {
   return tradesMemory;
 }
 
+// HOTFIX 2026-12-31 (ledger write race): saveTrades() used to fire
+// deleteMany({}) + insertMany() in an UNAWAITED async IIFE. Two overlapping saves
+// (startup/cycle sync vs executeDemoTrade vs admin POST) interleaved as
+// delete, delete, insert, insert → BOTH full snapshots persisted, producing exact
+// ×2 duplicates for every row (live incident: 184 rows for 89 unique ids, and
+// vtrade_exn_977658 ×12 with conflicting content). The P0 hydration fix (3c37f53)
+// re-enabled these call paths and unmasked the race.
+// Fix: (1) dedupe by id on every save (single row per id, best-evidence winner);
+//      (2) ONE serialized writer chain — saves run strictly in order, and each
+//      write takes its snapshot from the live tradesMemory at execution time;
+//      (3) a stale caller's snapshot can never resurrect older data because the
+//      writer always replaces from the latest tradesMemory (single source of truth).
+let tradesWriteChain: Promise<void> = Promise.resolve();
+let tradesWritePending = 0;
+
 function saveTrades(trades: VirtualTrade[]) {
-  tradesMemory = trades.filter((t: any) => 
-    !String(t.id || "").startsWith("vtrade_seed") && 
+  const filtered = trades.filter((t: any) =>
+    !String(t.id || "").startsWith("vtrade_seed") &&
     INSTITUTIONAL_CORE_PAIRS.includes(t.pair)
   );
+  const deduped = dedupeTradesById(filtered);
+  if (deduped.length !== filtered.length) {
+    const a = dedupeAudit(filtered);
+    console.warn(`[TRADES DEDUPE] saveTrades dropped ${filtered.length - deduped.length} duplicate-id row(s) across ${a.duplicateIds.length} id(s) — kept best-evidence copy per id`);
+  }
+  tradesMemory = deduped;
   try {
     fs.writeFileSync(TRADES_FILE_PATH, JSON.stringify(tradesMemory, null, 2), "utf-8");
   } catch {}
   if (isDbReady()) {
-    (async () => {
+    tradesWritePending++;
+    tradesWriteChain = tradesWriteChain.then(async () => {
       try {
-        if (tradesMemory.length > 0) {
+        // Always persist the LATEST in-memory state (never a stale caller snapshot).
+        const snapshot = tradesMemory;
+        if (snapshot.length > 0) {
           await Trade.deleteMany({});
-          await Trade.insertMany(tradesMemory, { ordered: false });
+          await Trade.insertMany(snapshot, { ordered: false });
         } else {
           await Trade.deleteMany({});
         }
       } catch (err: any) {
         console.error("[ERROR] Failed to save trades to MongoDB:", err.message);
+      } finally {
+        tradesWritePending--;
       }
-    })();
+    });
   }
 }
 
