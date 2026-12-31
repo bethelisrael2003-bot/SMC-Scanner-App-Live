@@ -7545,6 +7545,29 @@ setInterval(async () => {
 // body field / ?secret= query, for convenience) to match ADMIN_SECRET (or CRON_SECRET).
 // FAIL-CLOSED: with ADMIN_SECRET and CRON_SECRET unset the server refuses mutations entirely.
 const ADMIN_SECRET = process.env.ADMIN_SECRET || process.env.CRON_SECRET || "";
+// SEC-M1: CRON_SECRET is its own credential. Legacy single-secret deployments (only one
+// of the two env vars set) keep working: the admin fallback above still allows CRON_SECRET
+// to serve as the admin secret when ADMIN_SECRET is unset. But when BOTH are set and differ,
+// a leaked cron secret must NOT unlock admin/trading routes — see cronHeaderIsAdmin().
+const CRON_SECRET = process.env.CRON_SECRET || "";
+const CRON_SECRET_IS_DISTINCT = Boolean(CRON_SECRET && ADMIN_SECRET && CRON_SECRET !== ADMIN_SECRET);
+/** SEC-M1: `x-cron-secret` only counts as an ADMIN credential when the two secrets are not
+ *  distinct (legacy single-secret setup). With a distinct CRON_SECRET, the cron header is
+ *  accepted on /api/cron/trigger only — never on admin/trading routes. */
+function cronHeaderIsAdmin(): boolean {
+  return !CRON_SECRET_IS_DISTINCT;
+}
+/** SEC-M1: timing-safe comparison against an arbitrary expected secret (cron uses its own). */
+function secretMatchesValue(provided: unknown, expected: string): boolean {
+  if (typeof provided !== "string" || !provided || !expected) return false;
+  try {
+    const hashProvided = crypto.createHash("sha256").update(provided).digest();
+    const hashExpected = crypto.createHash("sha256").update(expected).digest();
+    return crypto.timingSafeEqual(hashProvided, hashExpected);
+  } catch {
+    return false;
+  }
+}
 // ?secret= in the URL leaks into logs/history. Only honoured if explicitly enabled (cron pingers).
 const ALLOW_QUERY_SECRET = process.env.ALLOW_QUERY_SECRET === "true";
 function adminQuerySecret(req: any): unknown {
@@ -7553,7 +7576,7 @@ function adminQuerySecret(req: any): unknown {
 function isAdminRequest(req: any): boolean {
   const authHeader = req.headers?.["authorization"];
   const bearer = typeof authHeader === "string" && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
-  const provided = req.headers?.["x-admin-secret"] || req.headers?.["x-cron-secret"] || bearer || adminQuerySecret(req);
+  const provided = req.headers?.["x-admin-secret"] || (cronHeaderIsAdmin() ? req.headers?.["x-cron-secret"] : undefined) || bearer || adminQuerySecret(req);
   return secretMatches(provided);
 }
 // Classic-shadow episode tracking: pair+direction -> last fire epoch ms
@@ -7581,7 +7604,7 @@ function isAdminRead(req: any): boolean {
   const authHeader = req.headers?.["authorization"] || req.headers?.["Authorization"];
   const bearer = typeof authHeader === "string" && authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
   const provided = req.headers?.["x-admin-secret"] || req.headers?.["X-Admin-Secret"]
-    || req.headers?.["x-cron-secret"] || bearer || adminQuerySecret(req);
+    || (cronHeaderIsAdmin() ? req.headers?.["x-cron-secret"] : undefined) || bearer || adminQuerySecret(req);
   return secretMatches(provided);
 }
 
@@ -7596,7 +7619,7 @@ function requireAdmin(req: any, res: any, next?: any): boolean {
     ? authHeader.slice(7).trim()
     : null;
 
-  const providedSecret = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || req.headers["x-cron-secret"]))
+  const providedSecret = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || (cronHeaderIsAdmin() && req.headers["x-cron-secret"])))
     || bearerToken
     || (req.body && req.body.adminSecret)
     || adminQuerySecret(req);
@@ -7626,7 +7649,7 @@ const adminLimiter = rateLimit({
     const bearerToken = typeof authHeader === "string" && authHeader.startsWith("Bearer ")
       ? authHeader.slice(7).trim()
       : null;
-    const provided = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || req.headers["x-cron-secret"]))
+    const provided = (req.headers && (req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"] || (cronHeaderIsAdmin() && req.headers["x-cron-secret"])))
       || bearerToken
       || (req.body && req.body.adminSecret)
       || adminQuerySecret(req);
@@ -7660,6 +7683,28 @@ const precisionScanLimiter = rateLimit({
 });
 
 app.use("/api/admin/", adminLimiter);
+
+// SEC-M3: brute-force protection on EVERY admin-gated route, not only /api/admin/*.
+// The same limiter instance (skip-on-correct-secret) is mounted on the admin routes that
+// live outside the /api/admin/ prefix — toggle-auto, close-position, update-stop, the
+// read-only admin GETs, and the performance/precision admin POSTs. 20 FAILED attempts per
+// 15 min per IP across all of them; correct-secret requests are never blocked.
+app.use([
+  "/api/test-push",
+  "/api/performance/enter",
+  "/api/performance/clear",
+  "/api/trade-events",
+  "/api/broker/raw-deals",
+  "/api/performance/restore",
+  "/api/precision/manage",
+  "/api/broker/verify-live",
+  "/api/capital/toggle-auto",
+  "/api/broker/toggle-auto",
+  "/api/capital/close-position",
+  "/api/broker/close-position",
+  "/api/capital/update-stop",
+  "/api/broker/update-stop",
+], adminLimiter);
 
 app.post("/api/device/register", deviceRegisterLimiter, async (req, res) => {
   try {
@@ -7764,16 +7809,26 @@ app.all(["/api/cron/trigger"], cronLimiter, async (req, res) => {
   const providedSecret = (req.headers && (req.headers["x-cron-secret"] || req.headers["x-admin-secret"] || req.headers["X-Admin-Secret"]))
     || bearerToken
     || adminQuerySecret(req);
-  const configuredSecret = process.env.CRON_SECRET || process.env.ADMIN_SECRET;
+  // SEC-M1 (fail-closed): the old `if (configuredSecret) { ...check... }` left the endpoint
+  // OPEN when no secret was configured — an unauthenticated full background-cycle trigger,
+  // execution path included. Now: no configured secret => 503, never open. And the cron
+  // endpoint is checked against CRON_SECRET itself when that is configured (ADMIN_SECRET
+  // no longer silently doubles as a cron credential unless it is the only secret set).
+  const configuredSecret = CRON_SECRET || process.env.ADMIN_SECRET || "";
 
-  if (configuredSecret) {
-    if (!providedSecret || !secretMatches(providedSecret)) {
-      console.warn(`[CRON AUTH FAILED] Unauthorized cron attempt from IP: ${req.ip || req.socket?.remoteAddress}`);
-      return res.status(401).json({
-        success: false,
-        error: "Unauthorized: Invalid or missing cron secret."
-      });
-    }
+  if (!configuredSecret) {
+    console.error("[CRON AUTH] CRON_SECRET/ADMIN_SECRET not configured — refusing (fail-closed).");
+    return res.status(503).json({
+      success: false,
+      error: "Cron trigger unavailable: no cron/admin secret configured on the server."
+    });
+  }
+  if (!providedSecret || !secretMatchesValue(providedSecret, configuredSecret)) {
+    console.warn(`[CRON AUTH FAILED] Unauthorized cron attempt from IP: ${req.ip || req.socket?.remoteAddress}`);
+    return res.status(401).json({
+      success: false,
+      error: "Unauthorized: Invalid or missing cron secret."
+    });
   }
 
   try {
@@ -8983,6 +9038,17 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
+    // SEC-H3: the production bundle (server.cjs) and its source map were served
+    // unauthenticated from dist/ (1.3 MB map with embedded sourcesContent = full deployed
+    // source). Serve frontend assets only: block the server bundle and every .map file
+    // before the static handler can reach them.
+    app.use((req, res, next) => {
+      const p = String(req.path || "").toLowerCase();
+      if (p === "/server.cjs" || p === "/server.cjs.map" || p.endsWith(".map")) {
+        return res.status(404).send("Not found");
+      }
+      next();
+    });
     app.use(express.static(distPath));
 
     // Never return index.html for missing assets

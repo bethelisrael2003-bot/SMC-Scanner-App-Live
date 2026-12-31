@@ -27,6 +27,7 @@ SUITES=(
   test_qa_batch_d5_d7_d8_d9
   test_d1_sim_mode_read_fallback
   test_sec002_read_auth
+  test_sec002_remainder_m1_m3_h3
   test_rr_policy
   test_ledger_sync_fix
   test_t11_safety_patch
