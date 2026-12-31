@@ -6,7 +6,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   server: {
     url: 'https://smc-scanner-backend.onrender.com/?v=2',
-    cleartext: true,
+    cleartext: false,
     androidScheme: 'https'
   },
   plugins: {

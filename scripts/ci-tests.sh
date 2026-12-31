@@ -32,6 +32,7 @@ SUITES=(
   test_p2_snapshot_cache
   test_apk_workflow_fix
   test_d18_redacted_ui
+  test_sec_m5_l5_hardening
   test_rr_policy
   test_ledger_sync_fix
   test_t11_safety_patch
