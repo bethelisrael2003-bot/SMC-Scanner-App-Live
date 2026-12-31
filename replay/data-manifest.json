@@ -1,0 +1,104 @@
+{
+ "task": "T-2.1 Dukascopy M1 manifest \u2014 replay fixtures (D11)",
+ "generated_utc": "2026-12-31T05:23:41Z",
+ "source": {
+  "feed": "Dukascopy public datafeed (tick-derived M1 candles)",
+  "tool": "dukascopy-python 7.0.0, data feed API version=1",
+  "endpoint": "https://datafeed.dukascopy.com/datafeed/",
+  "interval": "M1",
+  "sides": "BID + ASK (dual-side)",
+  "requested_range_utc": [
+   "2024-01-01T00:00:00Z",
+   "2026-12-21T23:59:59Z"
+  ],
+  "symbols": [
+   "EURUSD",
+   "GBPJPY",
+   "XAUUSD",
+   "XAGUSD"
+  ]
+ },
+ "fixture_policy": "DATA NEVER COMMITTED \u2014 replay/data/ is git-ignored; fixtures are fetched manifest-keyed over HTTPS and SHA-256 verified fail-closed before any harness run (REV-076 \u00a73, SEC-013 \u00a75, REV-078 \u00a75).",
+ "files": [
+  {
+   "symbol": "EURUSD",
+   "side": "bid",
+   "file": "data/EURUSD_M1_bid.npz",
+   "sha256": "493c4b553cc11c48afa1f07312076ecc018ac30a3363c7c2de079ff60f6575fb",
+   "size_bytes": 14311161,
+   "rows": 1106520,
+   "first_ts_utc": "2024-01-01T22:00:00Z",
+   "last_ts_utc": "2026-12-21T23:59:00Z"
+  },
+  {
+   "symbol": "EURUSD",
+   "side": "ask",
+   "file": "data/EURUSD_M1_ask.npz",
+   "sha256": "1273e2f9529c78eda10baaf7372b755f3246baef8294367127b404a928592396",
+   "size_bytes": 14303299,
+   "rows": 1106520,
+   "first_ts_utc": "2024-01-01T22:00:00Z",
+   "last_ts_utc": "2026-12-21T23:59:00Z"
+  },
+  {
+   "symbol": "GBPJPY",
+   "side": "bid",
+   "file": "data/GBPJPY_M1_bid.npz",
+   "sha256": "50908f8f73aece2a4c4f4f5e1a78b001eb5cf17a6d536ee5dd4991852003edd0",
+   "size_bytes": 14072998,
+   "rows": 1106229,
+   "first_ts_utc": "2024-01-01T22:04:00Z",
+   "last_ts_utc": "2026-12-21T23:59:00Z"
+  },
+  {
+   "symbol": "GBPJPY",
+   "side": "ask",
+   "file": "data/GBPJPY_M1_ask.npz",
+   "sha256": "61f56c58f64e289ed5187769dd7a51f18b184d857538276655ef1fc406cd138d",
+   "size_bytes": 14066138,
+   "rows": 1106229,
+   "first_ts_utc": "2024-01-01T22:04:00Z",
+   "last_ts_utc": "2026-12-21T23:59:00Z"
+  },
+  {
+   "symbol": "XAUUSD",
+   "side": "bid",
+   "file": "data/XAUUSD_M1_bid.npz",
+   "sha256": "cb3c7c9f6ece10b4d4d6fac18ec647af817cc8aee4c010b9d016440135fc63a2",
+   "size_bytes": 15946536,
+   "rows": 1055263,
+   "first_ts_utc": "2024-01-01T23:00:00Z",
+   "last_ts_utc": "2026-12-21T23:59:00Z"
+  },
+  {
+   "symbol": "XAUUSD",
+   "side": "ask",
+   "file": "data/XAUUSD_M1_ask.npz",
+   "sha256": "86fb3a0d0d32f2cb209c30c950310f1eb0e49778343b8e126442124ae943b1a2",
+   "size_bytes": 15972313,
+   "rows": 1055263,
+   "first_ts_utc": "2024-01-01T23:00:00Z",
+   "last_ts_utc": "2026-12-21T23:59:00Z"
+  },
+  {
+   "symbol": "XAGUSD",
+   "side": "bid",
+   "file": "data/XAGUSD_M1_bid.npz",
+   "sha256": "5f084a174977e16b5526ae69298aa99f378b0a13fcc3274a7bfce558cf484ef9",
+   "size_bytes": 13263868,
+   "rows": 1052065,
+   "first_ts_utc": "2024-01-01T23:04:00Z",
+   "last_ts_utc": "2026-12-21T23:59:00Z"
+  },
+  {
+   "symbol": "XAGUSD",
+   "side": "ask",
+   "file": "data/XAGUSD_M1_ask.npz",
+   "sha256": "d2443a834145d65eaa963ad2a541c982119f30c8e2937dab66efb4a9a87f8e76",
+   "size_bytes": 13473027,
+   "rows": 1052065,
+   "first_ts_utc": "2024-01-01T23:04:00Z",
+   "last_ts_utc": "2026-12-21T23:59:00Z"
+  }
+ ]
+}
